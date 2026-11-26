@@ -3,6 +3,7 @@ import {Link, useLocation} from 'react-router-dom';
 import {Menu, Moon, Sun, X} from 'lucide-react';
 import {useAppStore} from '../store/useAppStore';
 import {BrandLogo} from './BrandLogo';
+import {PWAInstallButton} from './PWAInstallButton';
 
 export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -24,10 +25,10 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#101828] dark:bg-[#0B1220] dark:text-slate-100">
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="sticky top-0 z-40 bg-[#F8FAFC]/90 dark:bg-[#0B1220]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 md:gap-8">
           {/* Zone 1: Brand Wordmark */}
           <Link to="/" className="shrink-0 flex items-center focus-visible:outline-2 focus-visible:outline-[#2563EB] rounded-lg">
-            <BrandLogo heightClass="h-8" />
+            <BrandLogo heightClass="h-7 sm:h-8" />
           </Link>
 
           {/* Zone 2: 4 Single-line Navigation Links */}
@@ -47,20 +48,36 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
             ))}
           </nav>
 
-          {/* Zone 3: 1 Primary Action + Mobile Menu Trigger */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Install App, Sign In & Primary Action */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={toggleDark}
-              className="hidden sm:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
+              className="hidden lg:flex min-w-[40px] min-h-[40px] items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
               aria-label="Toggle color theme"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
+            <PWAInstallButton
+              variant="compact"
+              className="min-h-[40px] px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm"
+            />
+
+            {!authenticated && (
+              <Link
+                to="/auth?mode=login"
+                className="inline-flex items-center justify-center px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-[#101828] dark:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+              >
+                Sign In
+              </Link>
+            )}
+
             <Link
               to={authenticated ? '/app' : '/auth'}
-              className="hidden sm:inline-flex items-center justify-center px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 min-h-[42px]"
+              className={`${
+                authenticated ? 'inline-flex' : 'hidden sm:inline-flex'
+              } items-center justify-center px-3.5 sm:px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 min-h-[40px]`}
             >
               {authenticated ? 'Open Workspace' : 'Start Free Trial'}
             </Link>
@@ -68,7 +85,7 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800"
+              className="md:hidden min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -89,7 +106,7 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
                 {item.label}
               </Link>
             ))}
-            <div className="pt-2 flex items-center gap-3">
+            <div className="pt-2 flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={toggleDark}
@@ -98,10 +115,19 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
               >
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
+              {!authenticated && (
+                <Link
+                  to="/auth?mode=login"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="px-4 flex items-center justify-center min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-[#101828] dark:text-white"
+                >
+                  Sign In
+                </Link>
+              )}
               <Link
                 to={authenticated ? '/app' : '/auth'}
                 onClick={() => setMobileMenuOpen(false)}
-                className="flex-1 flex items-center justify-center min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-medium"
+                className="flex-1 flex items-center justify-center min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-medium whitespace-nowrap px-4"
               >
                 {authenticated ? 'Open Workspace' : 'Start 7-Day Free Trial'}
               </Link>

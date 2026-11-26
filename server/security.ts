@@ -76,6 +76,100 @@ export function verifyOfflineEntitlement(token: string): Record<string, unknown>
   }
 }
 
+export function createSignedOAuthState(ttlMs = 600_000): string {
+  const payload = Buffer.from(
+    JSON.stringify({nonce: generateToken(16), exp: Date.now() + ttlMs}),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', RUNTIME_SESSION_SECRET)
+    .update(`oauth_state:${payload}`)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+export function verifySignedOAuthState(state: string): boolean {
+  if (!state) return false;
+  const parts = state.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  const expected = crypto
+    .createHmac('sha256', RUNTIME_SESSION_SECRET)
+    .update(`oauth_state:${payload}`)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      exp?: number;
+    };
+    return typeof parsed.exp === 'number' && parsed.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+export function renderOAuthCallbackHtml(
+  result:
+    | {
+        ok: true;
+        token: string;
+        user: unknown;
+        entitlement: unknown;
+        redirectPath: string;
+      }
+    | {
+        ok: false;
+        error: string;
+        message: string;
+      }
+): string {
+  const safeJson = JSON.stringify(result)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+
+  const statusText = result.ok
+    ? 'Sign-in successful. Returning to NexaDay...'
+    : 'Google sign-in could not be completed. Returning to NexaDay...';
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>NexaDay Sign-In</title>
+    <style>
+      body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #F8FAFC; color: #101828; }
+      p { font-size: 14px; font-weight: 500; }
+    </style>
+  </head>
+  <body>
+    <p>${statusText}</p>
+    <script>
+      (function () {
+        var result = ${safeJson};
+        var msg = result.ok
+          ? { type: 'NEXADAY_OAUTH_SUCCESS', payload: result }
+          : { type: 'NEXADAY_OAUTH_ERROR', error: result.error, message: result.message };
+        if (window.opener) {
+          try {
+            window.opener.postMessage(msg, window.location.origin);
+          } catch (e) {
+            window.opener.postMessage(msg, '*');
+          }
+          window.close();
+        } else if (result.ok) {
+          window.location.replace(result.redirectPath || '/app');
+        } else {
+          window.location.replace('/auth?error=' + encodeURIComponent(result.error || 'oauth_failed'));
+        }
+      })();
+    </script>
+  </body>
+</html>`;
+}
+
 /**
  * RFC 6238 TOTP MFA (Base32 secret + 6-digit 30-second window with +-1 step drift).
  */

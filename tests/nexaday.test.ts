@@ -6,6 +6,7 @@ import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {calculateGhsFromUsdCents} from '../shared/types.ts';
 import {computeHabitStreak} from '../src/pages/app/ProjectsGoalsHabitsPages.tsx';
 import {
+  createSignedOAuthState,
   generateTotpCode,
   generateTotpSecret,
   hashPassword,
@@ -13,6 +14,7 @@ import {
   signOfflineEntitlement,
   verifyOfflineEntitlement,
   verifyPassword,
+  verifySignedOAuthState,
   verifyTotpCode,
 } from '../server/security.ts';
 
@@ -92,6 +94,14 @@ describe('Security, Password Scrypt, TOTP MFA & HTML Sanitization', () => {
     const decoded = verifyOfflineEntitlement(tok);
     expect(decoded?.userId).toBe('usr_1');
     expect(verifyOfflineEntitlement(`${tok}tamper`)).toBeNull();
+  });
+
+  it('creates and verifies HMAC-signed OAuth state tokens and rejects tampering or expiry', () => {
+    const validState = createSignedOAuthState(60_000);
+    expect(verifySignedOAuthState(validState)).toBe(true);
+    expect(verifySignedOAuthState(`${validState}x`)).toBe(false);
+    const expiredState = createSignedOAuthState(-1000);
+    expect(verifySignedOAuthState(expiredState)).toBe(false);
   });
 });
 

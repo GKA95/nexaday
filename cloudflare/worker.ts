@@ -29,13 +29,16 @@ import {getLatestApprovedExchangeRate, refreshUsdToGhsRate} from './lib/exchange
 import {
   buildCookieHeader,
   checkRateLimit,
+  createSignedOAuthState,
   extractSessionToken,
   generateId,
   generateToken,
   getCookieValue,
   jsonResponse,
+  renderOAuthCallbackHtml,
   sha256Hex,
   verifySameOriginMutation,
+  verifySignedOAuthState,
   withSecurityHeaders,
 } from './lib/security.ts';
 import {handleProtectedAdminRoute, handlePublicAdminRoute} from './routes/admin.ts';
@@ -309,15 +312,17 @@ export default {
       // ---------- AUTHENTICATION ----------
       if (pathname === '/api/auth/google/url' && method === 'GET') {
         const clientId = env.GOOGLE_CLIENT_ID;
-        if (!clientId) {
+        const clientSecret = env.GOOGLE_CLIENT_SECRET;
+        const redirectUri = `${appBaseUrl}/api/auth/google/callback`;
+        if (!clientId || !clientSecret) {
           return jsonResponse({
             configured: false,
+            redirectUri,
             message: 'Google OAuth client credentials are not yet set in Cloudflare secrets.',
           });
         }
-        const state = generateToken(24);
+        const state = createSignedOAuthState(env);
         const nonce = generateToken(16);
-        const redirectUri = `${appBaseUrl}/api/auth/google/callback`;
         const params = new URLSearchParams({
           client_id: clientId,
           redirect_uri: redirectUri,
@@ -330,6 +335,7 @@ export default {
         return jsonResponse(
           {
             configured: true,
+            redirectUri,
             url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
           },
           200,
@@ -337,18 +343,61 @@ export default {
         );
       }
 
-      if (pathname === '/api/auth/google/callback' && method === 'GET') {
+      if (
+        (pathname === '/api/auth/google/callback' || pathname === '/api/auth/google/callback/') &&
+        method === 'GET'
+      ) {
+        const htmlReply = (html: string, extraHeaders: Record<string, string> = {}) =>
+          withSecurityHeaders(
+            new Response(html, {
+              status: 200,
+              headers: {
+                'Content-Type': 'text/html; charset=utf-8',
+                'Cache-Control': 'no-store',
+                ...extraHeaders,
+              },
+            })
+          );
+
+        const oauthError = url.searchParams.get('error') || '';
+        if (oauthError) {
+          return htmlReply(
+            renderOAuthCallbackHtml({
+              ok: false,
+              error: oauthError,
+              message:
+                oauthError === 'access_denied'
+                  ? 'Google sign-in was cancelled.'
+                  : 'Google returned an authentication error.',
+            })
+          );
+        }
+
         const code = url.searchParams.get('code') || '';
         const state = url.searchParams.get('state') || '';
         const clientId = env.GOOGLE_CLIENT_ID;
         const clientSecret = env.GOOGLE_CLIENT_SECRET;
         if (!code || !clientId || !clientSecret) {
-          return Response.redirect(`${url.origin}/auth?error=oauth_unconfigured`, 302);
+          return htmlReply(
+            renderOAuthCallbackHtml({
+              ok: false,
+              error: 'oauth_unconfigured',
+              message: 'Google OAuth credentials are not configured on the server.',
+            })
+          );
         }
 
         const storedState = getCookieValue(request, 'nexaday_oauth_state');
-        if (!storedState || storedState !== state) {
-          return Response.redirect(`${url.origin}/auth?error=invalid_state`, 302);
+        const stateValid =
+          verifySignedOAuthState(state, env) || (Boolean(storedState) && storedState === state);
+        if (!stateValid) {
+          return htmlReply(
+            renderOAuthCallbackHtml({
+              ok: false,
+              error: 'invalid_state',
+              message: 'Your Google sign-in session expired. Please try again.',
+            })
+          );
         }
 
         try {
@@ -365,7 +414,13 @@ export default {
           });
           const tokenJson = (await tokenRes.json()) as {access_token?: string};
           if (!tokenJson.access_token) {
-            return Response.redirect(`${url.origin}/auth?error=oauth_token_failed`, 302);
+            return htmlReply(
+              renderOAuthCallbackHtml({
+                ok: false,
+                error: 'oauth_token_failed',
+                message: 'Unable to verify Google authorization code.',
+              })
+            );
           }
 
           const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -379,10 +434,16 @@ export default {
             picture?: string;
           };
           if (!profile.email || !profile.sub || !profile.email_verified) {
-            return Response.redirect(`${url.origin}/auth?error=email_not_verified`, 302);
+            return htmlReply(
+              renderOAuthCallbackHtml({
+                ok: false,
+                error: 'email_not_verified',
+                message: 'Your Google account email must be verified to sign in.',
+              })
+            );
           }
 
-          const {token} = await createOrLoginUserAndTrial(db, env, {
+          const {user, token, entitlement} = await createOrLoginUserAndTrial(db, env, {
             email: profile.email,
             googleSub: profile.sub,
             displayName: profile.name || profile.email.split('@')[0],
@@ -390,15 +451,30 @@ export default {
             deviceLabel: request.headers.get('user-agent')?.slice(0, 60) || 'Google OAuth Web',
           });
 
-          return new Response(null, {
-            status: 302,
-            headers: {
-              Location: `${url.origin}/app`,
-              'Set-Cookie': buildCookieHeader('nexaday_session', token, 14 * 24 * 3600),
-            },
-          });
+          const redirectPath = !entitlement.hasProductivityAccess
+            ? '/upgrade'
+            : user.onboarding_completed !== 1
+              ? '/onboarding'
+              : '/app';
+
+          return htmlReply(
+            renderOAuthCallbackHtml({
+              ok: true,
+              token,
+              user: sanitizeUserForClient(user),
+              entitlement,
+              redirectPath,
+            }),
+            {'Set-Cookie': buildCookieHeader('nexaday_session', token, 14 * 24 * 3600)}
+          );
         } catch {
-          return Response.redirect(`${url.origin}/auth?error=oauth_failed`, 302);
+          return htmlReply(
+            renderOAuthCallbackHtml({
+              ok: false,
+              error: 'oauth_failed',
+              message: 'Google sign-in failed. Please try again.',
+            })
+          );
         }
       }
 

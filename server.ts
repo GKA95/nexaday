@@ -31,12 +31,15 @@ import {adminRouter} from './server/routes/admin.ts';
 import {productivityRouter} from './server/routes/productivity.ts';
 import {
   clearSessionCookie,
+  createSignedOAuthState,
   generateId,
   generateToken,
   rateLimit,
+  renderOAuthCallbackHtml,
   securityHeadersMiddleware,
   setSessionCookie,
   sha256Hex,
+  verifySignedOAuthState,
 } from './server/security.ts';
 
 async function startServer() {
@@ -129,17 +132,21 @@ async function startServer() {
   // 1. Google OAuth URL (when GOOGLE_CLIENT_ID is configured)
   app.get('/api/auth/google/url', (req, res) => {
     const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId) {
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const appUrl =
+      process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+    const redirectUri = `${appUrl}/api/auth/google/callback`;
+
+    if (!clientId || !clientSecret) {
       return res.json({
         configured: false,
+        redirectUri,
         message: 'Google OAuth client credentials are not yet set in environment secrets.',
       });
     }
-    const appUrl =
-      process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
-    const state = generateToken(24);
+
+    const state = createSignedOAuthState();
     const nonce = generateToken(16);
-    const redirectUri = `${appUrl}/api/auth/google/callback`;
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
@@ -158,25 +165,55 @@ async function startServer() {
     });
     res.json({
       configured: true,
+      redirectUri,
       url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
     });
   });
 
-  app.get('/api/auth/google/callback', async (req, res) => {
+  app.get(['/api/auth/google/callback', '/api/auth/google/callback/'], async (req, res) => {
+    const oauthError = String(req.query.error || '');
+    if (oauthError) {
+      return res.type('html').send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: oauthError,
+          message:
+            oauthError === 'access_denied'
+              ? 'Google sign-in was cancelled.'
+              : 'Google returned an authentication error.',
+        })
+      );
+    }
+
     const code = String(req.query.code || '');
     const state = String(req.query.state || '');
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
     if (!code || !clientId || !clientSecret) {
-      return res.redirect('/auth?error=oauth_unconfigured');
+      return res.type('html').send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: 'oauth_unconfigured',
+          message: 'Google OAuth credentials are not configured on the server.',
+        })
+      );
     }
 
     const cookieMatch = (req.headers.cookie || '')
       .split(';')
       .map((s) => s.trim().split('='))
       .find(([k]) => k === 'nexaday_oauth_state');
-    if (!cookieMatch || decodeURIComponent(cookieMatch[1] || '') !== state) {
-      return res.redirect('/auth?error=invalid_state');
+    const cookieState = cookieMatch ? decodeURIComponent(cookieMatch[1] || '') : '';
+    const stateValid =
+      verifySignedOAuthState(state) || (Boolean(cookieState) && cookieState === state);
+    if (!stateValid) {
+      return res.type('html').send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: 'invalid_state',
+          message: 'Your Google sign-in session expired. Please try again.',
+        })
+      );
     }
 
     try {
@@ -195,7 +232,13 @@ async function startServer() {
       });
       const tokenJson = (await tokenRes.json()) as {access_token?: string};
       if (!tokenJson.access_token) {
-        return res.redirect('/auth?error=oauth_token_failed');
+        return res.type('html').send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            error: 'oauth_token_failed',
+            message: 'Unable to verify Google authorization code.',
+          })
+        );
       }
       const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         headers: {Authorization: `Bearer ${tokenJson.access_token}`},
@@ -208,10 +251,16 @@ async function startServer() {
         picture?: string;
       };
       if (!profile.email || !profile.sub || !profile.email_verified) {
-        return res.redirect('/auth?error=email_not_verified');
+        return res.type('html').send(
+          renderOAuthCallbackHtml({
+            ok: false,
+            error: 'email_not_verified',
+            message: 'Your Google account email must be verified to sign in.',
+          })
+        );
       }
 
-      const {token} = createOrLoginUserAndTrial({
+      const {user, token, entitlement} = createOrLoginUserAndTrial({
         email: profile.email,
         googleSub: profile.sub,
         displayName: profile.name || profile.email.split('@')[0],
@@ -219,9 +268,29 @@ async function startServer() {
         deviceLabel: req.headers['user-agent']?.slice(0, 60) || 'Google OAuth Web',
       });
       setSessionCookie(res, token, 14 * 24 * 3600);
-      return res.redirect('/app');
+      const redirectPath = !entitlement.hasProductivityAccess
+        ? '/upgrade'
+        : user.onboarding_completed !== 1
+          ? '/onboarding'
+          : '/app';
+
+      return res.type('html').send(
+        renderOAuthCallbackHtml({
+          ok: true,
+          token,
+          user: sanitizeUserForClient(user),
+          entitlement,
+          redirectPath,
+        })
+      );
     } catch {
-      return res.redirect('/auth?error=oauth_failed');
+      return res.type('html').send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          error: 'oauth_failed',
+          message: 'Google sign-in failed. Please try again.',
+        })
+      );
     }
   });
 
