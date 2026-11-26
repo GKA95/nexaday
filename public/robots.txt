@@ -1,0 +1,19 @@
+User-agent: *
+Allow: /
+Allow: /pricing
+Allow: /features
+Allow: /about
+Allow: /blog
+Allow: /support
+Allow: /contact
+Allow: /privacy
+Allow: /terms
+Disallow: /app
+Disallow: /app/*
+Disallow: /management
+Disallow: /management/*
+Disallow: /upgrade
+Disallow: /billing
+Disallow: /api/*
+
+Sitemap: /sitemap.xml

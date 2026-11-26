@@ -1,0 +1,6 @@
+{
+  "name": "NexaDay — Plan Your Day, Capture Your Ideas",
+  "description": "All-in-one personal productivity, Idea Vault, project execution, habit tracking, and intelligent planning SaaS by NexaFlow Technologies.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

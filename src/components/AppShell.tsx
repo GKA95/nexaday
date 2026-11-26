@@ -1,0 +1,426 @@
+import React, {useState} from 'react';
+import {Link, Navigate, useLocation} from 'react-router-dom';
+import {
+  BarChart3,
+  Bell,
+  Calendar,
+  CheckSquare,
+  Clock,
+  CreditCard,
+  FileText,
+  FolderKanban,
+  HelpCircle,
+  Home,
+  LayoutTemplate,
+  Lightbulb,
+  Menu,
+  Moon,
+  Plus,
+  RefreshCw,
+  Repeat,
+  Search,
+  Settings,
+  Sparkles,
+  Sun,
+  Target,
+  Timer,
+  X,
+} from 'lucide-react';
+import {useOnlineStatus, useServiceWorkerState} from '../lib/pwa';
+import {useAppStore} from '../store/useAppStore';
+import {BrandLogo} from './BrandLogo';
+import {OfflineIndicator, PWAInstallButton} from './PWAInstallButton';
+import {QuickAddModal, type QuickAddKind} from './QuickAddModal';
+
+export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
+  const {
+    authLoading,
+    authenticated,
+    user,
+    entitlement,
+    theme,
+    setTheme,
+    syncing,
+    lastSyncAt,
+    refreshWorkspaceData,
+    toastMessage,
+    clearToast,
+  } = useAppStore();
+
+  const isOnline = useOnlineStatus();
+  const swReady = useServiceWorkerState();
+
+  const location = useLocation();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddKind, setQuickAddKind] = useState<QuickAddKind>('idea');
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1220]">
+        <div className="text-sm font-medium text-slate-500 dark:text-slate-400">
+          Loading NexaDay workspace...
+        </div>
+      </div>
+    );
+  }
+
+  if (!authenticated || !user || !entitlement) {
+    return <Navigate to="/auth" replace />;
+  }
+
+  // Strict application lock when 7-day free trial or paid subscription expires
+  if (!entitlement.hasProductivityAccess) {
+    return <Navigate to="/upgrade" replace />;
+  }
+
+  if (!user.onboardingCompleted && location.pathname !== '/onboarding') {
+    return <Navigate to="/onboarding" replace />;
+  }
+
+  const trialDaysLeft = Math.max(0, Math.ceil(entitlement.trialRemainingHours / 24));
+
+  const primaryDesktopNav = [
+    {to: '/app', label: 'Home', icon: Home},
+    {to: '/app/tasks', label: 'Tasks', icon: CheckSquare},
+    {to: '/app/ideas', label: 'Idea Vault', icon: Lightbulb},
+    {to: '/app/planner', label: 'Daily Planner', icon: Clock},
+    {to: '/app/calendar', label: 'Calendar', icon: Calendar},
+    {to: '/app/projects', label: 'Projects', icon: FolderKanban},
+    {to: '/app/goals', label: 'Goals', icon: Target},
+    {to: '/app/habits', label: 'Habits', icon: Repeat},
+    {to: '/app/focus', label: 'Focus Mode', icon: Timer},
+    {to: '/app/notes', label: 'Notes & Journal', icon: FileText},
+    {to: '/app/analytics', label: 'Analytics', icon: BarChart3},
+    {to: '/app/ai', label: 'NexaDay AI', icon: Sparkles},
+    {to: '/app/templates', label: 'Templates', icon: LayoutTemplate},
+    {to: '/app/search', label: 'Global Search', icon: Search},
+  ];
+
+  const mobileBottomTabs = [
+    {to: '/app', label: 'Home', icon: Home},
+    {to: '/app/tasks', label: 'Tasks', icon: CheckSquare},
+    {to: '/app/ideas', label: 'Ideas', icon: Lightbulb},
+    {to: '/app/calendar', label: 'Calendar', icon: Calendar},
+  ];
+
+  const moreDrawerLinks = [
+    {to: '/app/planner', label: 'Daily Planner', icon: Clock},
+    {to: '/app/projects', label: 'Projects', icon: FolderKanban},
+    {to: '/app/goals', label: 'Goals', icon: Target},
+    {to: '/app/habits', label: 'Habits', icon: Repeat},
+    {to: '/app/focus', label: 'Focus Mode', icon: Timer},
+    {to: '/app/notes', label: 'Notes & Journal', icon: FileText},
+    {to: '/app/analytics', label: 'Analytics', icon: BarChart3},
+    {to: '/app/ai', label: 'NexaDay AI', icon: Sparkles},
+    {to: '/app/templates', label: 'Templates', icon: LayoutTemplate},
+    {to: '/app/search', label: 'Search', icon: Search},
+    {to: '/app/notifications', label: 'Notifications', icon: Bell},
+    {to: '/billing', label: 'Billing & Plan', icon: CreditCard},
+    {to: '/app/settings', label: 'Settings', icon: Settings},
+    {to: '/support', label: 'Support', icon: HelpCircle},
+  ];
+
+  const openQuickAdd = (kind: QuickAddKind) => {
+    setQuickAddKind(kind);
+    setQuickAddOpen(true);
+  };
+
+  return (
+    <div className="min-h-screen flex bg-[#F8FAFC] dark:bg-[#0B1220] text-[#101828] dark:text-slate-100">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828]">
+        <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+          <Link to="/app" className="shrink-0">
+            <BrandLogo heightClass="h-7" />
+          </Link>
+        </div>
+
+        <div className="px-4 pt-3 pb-2">
+          <button
+            type="button"
+            onClick={() => openQuickAdd('idea')}
+            className="w-full min-h-[42px] rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors"
+          >
+            <Lightbulb className="w-4 h-4" />
+            <span>Capture Idea</span>
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-0.5">
+          {primaryDesktopNav.map((item) => {
+            const Icon = item.icon;
+            const active =
+              item.to === '/app'
+                ? location.pathname === '/app'
+                : location.pathname.startsWith(item.to);
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  active
+                    ? 'bg-blue-50 text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Trial / Plan Status Footer */}
+        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+          {entitlement.isTrial ? (
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#101828] dark:text-white">
+                <span>7-Day Free Trial</span>
+                <span className="tabular-nums text-[#2563EB] dark:text-blue-400">
+                  {trialDaysLeft}d left
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                {entitlement.aiCreditsBalance} AI credits remaining
+              </p>
+              <Link
+                to="/upgrade"
+                className="mt-2.5 block text-center py-2 rounded-lg bg-[#101828] dark:bg-[#2563EB] text-white text-xs font-medium hover:opacity-90"
+              >
+                Upgrade to Plus or Pro
+              </Link>
+            </div>
+          ) : (
+            <Link
+              to="/billing"
+              className="block rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 text-xs"
+            >
+              <div className="font-semibold text-[#101828] dark:text-white">
+                {entitlement.planName}
+              </div>
+              <div className="mt-0.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                {entitlement.aiCreditsBalance} AI credits available
+              </div>
+            </Link>
+          )}
+
+          <div className="flex items-center justify-between gap-2 px-1">
+            <Link
+              to="/app/settings"
+              className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-[#101828] dark:hover:text-white min-h-[36px]"
+            >
+              <Settings className="w-4 h-4" />
+              <span className="truncate max-w-[120px]">{user.displayName}</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+        {/* Compact Top Bar (Mobile + Desktop utility bar) */}
+        <header className="sticky top-0 z-30 h-14 bg-white/90 dark:bg-[#101828]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link to="/app" className="lg:hidden shrink-0">
+              <BrandLogo heightClass="h-6" />
+            </Link>
+            <span className="hidden lg:inline text-sm font-semibold text-[#101828] dark:text-white truncate">
+              {primaryDesktopNav.find((n) =>
+                n.to === '/app'
+                  ? location.pathname === '/app'
+                  : location.pathname.startsWith(n.to)
+              )?.label || 'Workspace'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="status"
+              aria-live="polite"
+              title={
+                !isOnline
+                  ? `Offline mode — ${swReady ? 'PWA service worker cache active' : 'local IndexedDB active'}`
+                  : syncing
+                    ? 'Syncing workspace with cloud...'
+                    : `Online${swReady ? ' · PWA offline cache active' : ''}${lastSyncAt ? ` · Last synced ${new Date(lastSyncAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : ''}`
+              }
+              className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 select-none"
+            >
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  !isOnline
+                    ? 'bg-amber-500'
+                    : syncing
+                      ? 'bg-[#2563EB] animate-pulse'
+                      : 'bg-[#16A34A]'
+                }`}
+              />
+              <span>
+                {!isOnline ? 'Offline' : syncing ? 'Syncing' : 'Online'}
+              </span>
+            </div>
+
+            <PWAInstallButton variant="compact" className="!py-1.5 !px-3 !min-h-[36px] text-xs hidden sm:inline-flex" />
+            <button
+              type="button"
+              onClick={() => refreshWorkspaceData()}
+              disabled={!isOnline}
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+              title={isOnline ? 'Sync workspace' : 'Sync unavailable while offline'}
+              aria-label="Sync workspace"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin text-[#2563EB]' : ''}`} />
+            </button>
+            <Link
+              to="/app/notifications"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => openQuickAdd('task')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#101828] dark:bg-[#2563EB] text-white text-xs font-medium whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Quick Add</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Trial countdown strip on mobile */}
+        {entitlement.isTrial && (
+          <div className="lg:hidden bg-blue-50 dark:bg-blue-950/40 border-b border-blue-200/70 dark:border-blue-900/60 px-4 py-2 flex items-center justify-between text-xs">
+            <span className="font-medium text-blue-900 dark:text-blue-200 tabular-nums">
+              Free Trial: {trialDaysLeft}d left · {entitlement.aiCreditsBalance} AI credits
+            </span>
+            <Link to="/upgrade" className="font-semibold text-[#2563EB] dark:text-blue-400">
+              Upgrade
+            </Link>
+          </div>
+        )}
+
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10 max-w-7xl w-full mx-auto">
+          {children}
+        </main>
+      </div>
+
+      {/* Mobile Floating Quick-Add Action (positioned above bottom nav without covering tabs) */}
+      <button
+        type="button"
+        onClick={() => openQuickAdd('idea')}
+        className="lg:hidden fixed right-4 bottom-20 z-40 w-12 h-12 rounded-2xl bg-[#2563EB] text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform"
+        aria-label="Quick capture idea or task"
+      >
+        <Plus className="w-6 h-6" />
+      </button>
+
+      {/* Mobile 5-Tab Bottom Navigation */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#101828]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe"
+      >
+        <div className="grid grid-cols-5 h-16 items-center">
+          {mobileBottomTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active =
+              tab.to === '/app'
+                ? location.pathname === '/app'
+                : location.pathname.startsWith(tab.to);
+            return (
+              <Link
+                key={tab.to}
+                to={tab.to}
+                className={`flex flex-col items-center justify-center min-h-[44px] text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'text-[#2563EB] dark:text-blue-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="mt-0.5">{tab.label}</span>
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMoreOpen(true)}
+            className="flex flex-col items-center justify-center min-h-[44px] text-[11px] font-medium text-slate-500 dark:text-slate-400"
+          >
+            <Menu className="w-5 h-5" />
+            <span className="mt-0.5">More</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Mobile "More" Bottom Sheet Drawer */}
+      {moreOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end">
+          <div className="w-full max-h-[82vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#101828] border-t border-slate-200 dark:border-slate-800 p-5 pb-8">
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3" />
+            <div className="flex items-center justify-between mb-4">
+              <span className="text-base font-semibold">All NexaDay Modules</span>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {moreDrawerLinks.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={() => setMoreOpen(false)}
+                    className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200 min-h-[48px]"
+                  >
+                    <Icon className="w-4 h-4 text-[#2563EB] shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <QuickAddModal
+        open={quickAddOpen}
+        initialKind={quickAddKind}
+        onClose={() => setQuickAddOpen(false)}
+      />
+
+      {toastMessage && (
+        <div className="fixed top-16 right-4 z-50 flex items-center gap-3 rounded-xl bg-[#101828] dark:bg-slate-800 text-white px-4 py-3 text-sm font-medium shadow-xl border border-slate-700">
+          <span>{toastMessage}</span>
+          <button
+            type="button"
+            onClick={clearToast}
+            className="text-slate-400 hover:text-white"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <OfflineIndicator />
+    </div>
+  );
+};

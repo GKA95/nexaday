@@ -1,0 +1,28 @@
+name = "nexaday-platform"
+main = "cloudflare/worker.ts"
+compatibility_date = "2026-03-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nexaday-production"
+database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+migrations_dir = "cloudflare/migrations"
+
+[triggers]
+# Refresh USD/GHS exchange rate every 12 hours & evaluate trial expiration reminders
+crons = ["0 */12 * * *"]
+
+[vars]
+# Optional: uncomment and set if you attach a custom domain (defaults to your live *.workers.dev URL)
+# APP_URL = "https://your-domain.com"
+GEMINI_MODEL = "gemini-4-hydrogen"
+AI_MODE = "free_gemini_generic"
+MAX_EXCHANGE_RATE_AGE_HOURS = "48"
+QUOTATION_VALIDITY_MINUTES = "15"
+TRIAL_DURATION_HOURS = "168"

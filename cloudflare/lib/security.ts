@@ -1,0 +1,280 @@
+import crypto from 'node:crypto';
+import type {Env} from '../types.ts';
+
+let ephemeralSecret: string | null = null;
+
+function getSessionSecret(env: Env): string {
+  if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 16) {
+    return env.SESSION_SECRET;
+  }
+  if (!ephemeralSecret) {
+    ephemeralSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return ephemeralSecret;
+}
+
+export function sha256Hex(input: string): string {
+  return crypto.createHash('sha256').update(input).digest('hex');
+}
+
+export function generateId(prefix = ''): string {
+  const uuid = crypto.randomUUID();
+  return prefix ? `${prefix}_${uuid.replace(/-/g, '')}` : uuid;
+}
+
+export function generateToken(bytes = 32): string {
+  return crypto.randomBytes(bytes).toString('base64url');
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+  return `scrypt:${salt}:${derived.toString('hex')}`;
+}
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  const parts = storedHash.split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hexKey] = parts;
+  const derived = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+  const expected = Buffer.from(hexKey, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+export function signOfflineEntitlement(payload: Record<string, unknown>, env: Env): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret(env))
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export function generateTotpSecret(): string {
+  const bytes = crypto.randomBytes(20);
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+}
+
+function decodeBase32(base32: string): Buffer {
+  const clean = base32.toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const char of clean) {
+    const idx = BASE32_ALPHABET.indexOf(char);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+export function generateTotpCode(secret: string, counterOffset = 0): string {
+  const key = decodeBase32(secret);
+  const counter = Math.floor(Date.now() / 1000 / 30) + counterOffset;
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64BE(BigInt(counter));
+  const hmac = crypto.createHmac('sha1', key).update(buf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const code =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(code % 1_000_000).padStart(6, '0');
+}
+
+export function verifyTotpCode(secret: string, code: string): boolean {
+  const clean = code.trim();
+  if (!/^\d{6}$/.test(clean)) return false;
+  for (const offset of [-1, 0, 1]) {
+    const expected = generateTotpCode(secret, offset);
+    if (crypto.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function sanitizeRichHtml(input: string): string {
+  if (!input) return '';
+  let cleaned = input
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, '')
+    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\son\w+\s*=\s*(['"]).*?\1/gi, '')
+    .replace(/\son\w+\s*=\s*[^\s>]+/gi, '')
+    .replace(/javascript:/gi, 'blocked:')
+    .replace(/data:text\/html/gi, 'blocked:');
+
+  const allowedTags = new Set([
+    'p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'h1', 'h2', 'h3', 'h4',
+    'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'a', 'input', 'label', 'span', 'div',
+  ]);
+
+  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>/g, (match, tagName, attrs) => {
+    const tag = tagName.toLowerCase();
+    if (!allowedTags.has(tag)) return '';
+    if (match.startsWith('</')) return `</${tag}>`;
+    if (tag === 'a') {
+      const hrefMatch = attrs.match(/href\s*=\s*(['"])(.*?)\1/i);
+      const href = hrefMatch ? hrefMatch[2].trim() : '';
+      if (!/^https?:\/\//i.test(href) && !href.startsWith('/')) {
+        return '<a>';
+      }
+      const safeHref = href.replace(/"/g, '&quot;');
+      return `<a href="${safeHref}" target="_blank" rel="noopener noreferrer">`;
+    }
+    if (tag === 'input') {
+      const checked = /\bchecked\b/i.test(attrs) ? ' checked' : '';
+      return `<input type="checkbox"${checked} disabled />`;
+    }
+    return `<${tag}>`;
+  });
+
+  return cleaned;
+}
+
+const rateBuckets = new Map<string, {count: number; resetAt: number}>();
+
+export function checkRateLimit(request: Request, pathname: string, maxRequests: number, windowMs: number): boolean {
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';
+  const key = `${ip}:${pathname}`;
+  const now = Date.now();
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, {count: 1, resetAt: now + windowMs});
+    return true;
+  }
+  if (bucket.count >= maxRequests) {
+    return false;
+  }
+  bucket.count += 1;
+  return true;
+}
+
+export function getCookieValue(request: Request, name: string): string | null {
+  const cookieHeader = request.headers.get('cookie');
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const [k, ...rest] = part.trim().split('=');
+    if (k === name) {
+      return decodeURIComponent(rest.join('='));
+    }
+  }
+  return null;
+}
+
+export function extractSessionToken(request: Request): string | null {
+  const auth = request.headers.get('authorization');
+  if (auth && auth.startsWith('Bearer ')) {
+    return auth.slice(7).trim();
+  }
+  return getCookieValue(request, 'nexaday_session');
+}
+
+export function buildCookieHeader(
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+  options: {partitioned?: boolean} = {partitioned: true}
+): string {
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    'Path=/',
+    `Max-Age=${maxAgeSeconds}`,
+    'HttpOnly',
+    'Secure',
+    'SameSite=None',
+  ];
+  if (options.partitioned) {
+    parts.push('Partitioned');
+  }
+  return parts.join('; ');
+}
+
+export function verifySameOriginMutation(request: Request, pathname: string): boolean {
+  if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') {
+    return true;
+  }
+  if (pathname.startsWith('/api/webhooks/')) {
+    return true;
+  }
+  if (request.headers.get('authorization')?.startsWith('Bearer ')) {
+    return true;
+  }
+  const origin = request.headers.get('origin');
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  if (!origin) {
+    return request.headers.get('x-requested-with') === 'NexaDay-SPA';
+  }
+  if (!host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+export function jsonResponse(
+  data: unknown,
+  status = 200,
+  extraHeaders: Record<string, string | string[]> = {}
+): Response {
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), geolocation=(), payment=(), microphone=(self)',
+  });
+  for (const [key, val] of Object.entries(extraHeaders)) {
+    if (Array.isArray(val)) {
+      for (const item of val) headers.append(key, item);
+    } else {
+      headers.set(key, val);
+    }
+  }
+  return new Response(JSON.stringify(data), {status, headers});
+}
+
+export function withSecurityHeaders(response: Response): Response {
+  const next = new Response(response.body, response);
+  next.headers.set('X-Content-Type-Options', 'nosniff');
+  next.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next.headers.set(
+    'Permissions-Policy',
+    'camera=(), geolocation=(), payment=(), microphone=(self)'
+  );
+  return next;
+}

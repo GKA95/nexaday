@@ -1,0 +1,240 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {calculateGhsFromUsdCents} from '../shared/types.ts';
+import {computeHabitStreak} from '../src/pages/app/ProjectsGoalsHabitsPages.tsx';
+import {
+  generateTotpCode,
+  generateTotpSecret,
+  hashPassword,
+  sanitizeRichHtml,
+  signOfflineEntitlement,
+  verifyOfflineEntitlement,
+  verifyPassword,
+  verifyTotpCode,
+} from '../server/security.ts';
+
+let tempDbPath = '';
+
+beforeAll(() => {
+  tempDbPath = path.join(os.tmpdir(), `nexaday-test-${Date.now()}.sqlite`);
+  process.env.SQLITE_PATH = tempDbPath;
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_nexaday_verification_secret';
+});
+
+afterAll(() => {
+  try {
+    if (tempDbPath && fs.existsSync(tempDbPath)) {
+      fs.rmSync(tempDbPath, {force: true});
+    }
+  } catch {
+    // ignore cleanup lock
+  }
+});
+
+describe('USD-to-GHS Decimal Calculation', () => {
+  it('converts $5 monthly and $10 monthly to exact pesewas without floating drift', () => {
+    const plus = calculateGhsFromUsdCents(500, 15.25, 0);
+    expect(plus.finalUsdCents).toBe(500);
+    expect(plus.finalUsdDollars).toBe(5);
+    expect(plus.paystackPesewas).toBe(7625);
+    expect(plus.payableGhs).toBe(76.25);
+
+    const pro = calculateGhsFromUsdCents(1000, 14.87, 200);
+    expect(pro.finalUsdCents).toBe(800);
+    expect(pro.paystackPesewas).toBe(11896);
+    expect(pro.payableGhs).toBe(118.96);
+  });
+
+  it('caps discount at base USD amount so final payable never goes negative', () => {
+    const res = calculateGhsFromUsdCents(500, 15.0, 9999);
+    expect(res.finalUsdCents).toBe(0);
+    expect(res.paystackPesewas).toBe(0);
+    expect(res.payableGhs).toBe(0);
+  });
+});
+
+describe('Security, Password Scrypt, TOTP MFA & HTML Sanitization', () => {
+  it('hashes and verifies passwords with scrypt timing-safe check', async () => {
+    const hash = await hashPassword('NexaDay!Strong2026');
+    expect(hash.startsWith('scrypt:')).toBe(true);
+    expect(await verifyPassword('NexaDay!Strong2026', hash)).toBe(true);
+    expect(await verifyPassword('wrong-pass', hash)).toBe(false);
+  });
+
+  it('generates and verifies RFC 6238 6-digit TOTP MFA codes', () => {
+    const secret = generateTotpSecret();
+    const code = generateTotpCode(secret);
+    expect(code).toMatch(/^\d{6}$/);
+    expect(verifyTotpCode(secret, code)).toBe(true);
+    expect(verifyTotpCode(secret, '000000')).toBe(false);
+  });
+
+  it('strips dangerous scripts, event handlers, and javascript: links from notes HTML', () => {
+    const dirty =
+      '<p onclick="alert(1)">Hello</p><script>evil()</script><a href="javascript:steal()">click</a><a href="https://nexaday.app">safe</a>';
+    const clean = sanitizeRichHtml(dirty);
+    expect(clean).not.toContain('<script');
+    expect(clean).not.toContain('onclick');
+    expect(clean).not.toContain('javascript:');
+    expect(clean).toContain('<p>Hello</p>');
+    expect(clean).toContain('href="https://nexaday.app"');
+  });
+
+  it('signs and verifies short-lived offline entitlement tokens', () => {
+    const tok = signOfflineEntitlement({
+      userId: 'usr_1',
+      planCode: 'trial',
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    });
+    const decoded = verifyOfflineEntitlement(tok);
+    expect(decoded?.userId).toBe('usr_1');
+    expect(verifyOfflineEntitlement(`${tok}tamper`)).toBeNull();
+  });
+});
+
+describe('Habit Streak Calculation', () => {
+  it('preserves streak when today is not yet checked off and respects weekday schedule', () => {
+    const streak = computeHabitStreak(
+      {
+        id: 'h1',
+        userId: 'u1',
+        title: 'Read',
+        category: 'Study',
+        scheduleType: 'weekdays',
+        scheduledDays: [1, 2, 3, 4, 5],
+        weeklyTarget: 5,
+        reminderTime: null,
+        isPaused: false,
+        isArchived: false,
+        // 2026-11-25 is Wednesday; Tue 24 & Mon 23 & Fri 20 completed (Sat 21 & Sun 22 skipped as weekend)
+        completedDates: ['2026-11-20', '2026-11-23', '2026-11-24'],
+        revision: 1,
+        deletedAt: null,
+        createdAt: '2026-11-01T00:00:00Z',
+        updatedAt: '2026-11-24T00:00:00Z',
+      },
+      '2026-11-25'
+    );
+    expect(streak).toBe(3);
+  });
+});
+
+describe('Trial Entitlement Lifecycle, Anti-Reset Protection & Paystack Webhook Verification', () => {
+  it('activates 168-hour trial on registration, enforces lock on expiry, and activates paid plan preserving trial days', async () => {
+    const {getDb} = await import('../server/db.ts');
+    const {ensureInitialTrialForUser, getPlanByCode, normalizeEmail, resolveUserEntitlement} =
+      await import('../server/entitlements.ts');
+    const {activatePaidSubscriptionForOrder, processPaystackWebhook} = await import(
+      '../server/billing.ts'
+    );
+
+    const db = getDb();
+    expect(normalizeEmail('Jane.Doe+promo@gmail.com')).toBe('janedoe@gmail.com');
+
+    const userId = 'usr_test_ent_1';
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO users (id, email, normalized_email, display_name, role, created_at, updated_at)
+      VALUES (?, 'Jane.Doe+1@gmail.com', 'janedoe@gmail.com', 'Jane Doe', 'customer', ?, ?)
+    `).run(userId, now, now);
+
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+    const trialRes = ensureInitialTrialForUser(userRow);
+    expect(trialRes.activated).toBe(true);
+
+    // Calling again for same normalized email must NOT grant a second trial
+    const dupTrial = ensureInitialTrialForUser(userRow);
+    expect(dupTrial.activated).toBe(false);
+
+    const entActive = resolveUserEntitlement(userRow);
+    expect(entActive.accessState).toBe('trial_active');
+    expect(entActive.hasProductivityAccess).toBe(true);
+    expect(entActive.aiCreditsBalance).toBe(10);
+
+    // Simulate trial expiration in DB -> strict application lock
+    const pastIso = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    db.prepare('UPDATE trial_identities SET trial_end_at = ? WHERE user_id = ?').run(
+      pastIso,
+      userId
+    );
+    const entExpired = resolveUserEntitlement(userRow);
+    expect(entExpired.accessState).toBe('trial_expired');
+    expect(entExpired.hasProductivityAccess).toBe(false);
+    expect(entExpired.aiCreditsBalance).toBe(0);
+
+    // Insert exchange rate + quotation + pending order and verify Paystack HMAC-SHA512 webhook
+    const plusPlan = getPlanByCode('plus')!;
+    db.prepare(`
+      INSERT INTO exchange_rates (id, base_currency, target_currency, rate, provider, fetched_at)
+      VALUES ('fx_test', 'USD', 'GHS', 15.0, 'open.er-api.com', ?)
+    `).run(now);
+
+    db.prepare(`
+      INSERT INTO payment_quotations (
+        id, user_id, plan_id, plan_code, plan_version, billing_interval,
+        usd_base_cents, usd_discount_cents, final_usd_cents, exchange_rate_id,
+        applied_rate, rate_source, rate_timestamp, payable_ghs, paystack_pesewas,
+        currency, status, expires_at, created_at
+      ) VALUES (
+        'qt_test', ?, ?, 'plus', 1, 'monthly',
+        500, 0, 500, 'fx_test', 15.0, 'open.er-api.com', ?, 75.0, 7500,
+        'GHS', 'open', '2099-01-01T00:00:00Z', ?
+      )
+    `).run(userId, plusPlan.id, now, now);
+
+    db.prepare(`
+      INSERT INTO payment_orders (
+        id, quotation_id, user_id, idempotency_key, payment_reference,
+        plan_code, billing_interval, usd_base_cents, usd_discount_cents,
+        final_usd_cents, applied_rate, rate_source, payable_ghs, paystack_pesewas,
+        currency, status, created_at, updated_at
+      ) VALUES (
+        'ord_test', 'qt_test', ?, 'idem_test_1', 'NXD-REF-100',
+        'plus', 'monthly', 500, 0, 500, 15.0, 'open.er-api.com', 75.0, 7500,
+        'GHS', 'pending', ?, ?
+      )
+    `).run(userId, now, now);
+
+    const payloadBuf = Buffer.from(
+      JSON.stringify({
+        event: 'charge.success',
+        data: {
+          reference: 'NXD-REF-100',
+          amount: 7500,
+          currency: 'GHS',
+          channel: 'mobile_money',
+          fees: 150,
+        },
+      }),
+      'utf8'
+    );
+
+    // Invalid signature must fail
+    expect(() => processPaystackWebhook(payloadBuf, 'bad_signature')).toThrow();
+
+    // Valid HMAC-SHA512 signature activates subscription
+    const validSig = crypto
+      .createHmac('sha512', process.env.PAYSTACK_SECRET_KEY!)
+      .update(payloadBuf)
+      .digest('hex');
+
+    const whRes = processPaystackWebhook(payloadBuf, validSig);
+    expect(whRes.duplicate).toBe(false);
+
+    // Duplicate webhook replay is idempotently ignored
+    const whReplay = processPaystackWebhook(payloadBuf, validSig);
+    expect(whReplay.duplicate).toBe(true);
+
+    const entPaid = resolveUserEntitlement(userRow);
+    expect(entPaid.accessState).toBe('active_subscription');
+    expect(entPaid.planCode).toBe('plus');
+    expect(entPaid.hasProductivityAccess).toBe(true);
+    expect(entPaid.aiCreditsBalance).toBeGreaterThanOrEqual(50);
+
+    // Ensure direct order activation helper handles already-verified safely
+    activatePaidSubscriptionForOrder('ord_test', 'card', 100);
+  });
+});

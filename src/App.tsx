@@ -1,0 +1,275 @@
+import React, {Suspense, lazy, useEffect} from 'react';
+import {BrowserRouter, Navigate, Route, Routes} from 'react-router-dom';
+import {AppShell} from './components/AppShell';
+import {registerServiceWorker} from './lib/pwa';
+import {useAppStore} from './store/useAppStore';
+
+// Public Marketing & Legal Pages
+const LandingPage = lazy(() =>
+  import('./pages/public/LandingPage').then((m) => ({default: m.LandingPage}))
+);
+const PricingPage = lazy(() =>
+  import('./pages/public/PricingPage').then((m) => ({default: m.PricingPage}))
+);
+const FeaturesPage = lazy(() =>
+  import('./pages/public/ContentPages').then((m) => ({default: m.FeaturesPage}))
+);
+const BlogPage = lazy(() =>
+  import('./pages/public/ContentPages').then((m) => ({default: m.BlogPage}))
+);
+const AboutPage = lazy(() =>
+  import('./pages/public/ContentPages').then((m) => ({default: m.AboutPage}))
+);
+const ContactPage = lazy(() =>
+  import('./pages/public/ContentPages').then((m) => ({default: m.ContactPage}))
+);
+const LegalPage = lazy(() =>
+  import('./pages/public/ContentPages').then((m) => ({default: m.LegalPage}))
+);
+
+// Auth, Onboarding & Billing
+const AuthPage = lazy(() =>
+  import('./pages/auth/AuthPage').then((m) => ({default: m.AuthPage}))
+);
+const OnboardingPage = lazy(() =>
+  import('./pages/auth/OnboardingPage').then((m) => ({default: m.OnboardingPage}))
+);
+const UpgradePage = lazy(() =>
+  import('./pages/billing/UpgradePage').then((m) => ({default: m.UpgradePage}))
+);
+const BillingPage = lazy(() =>
+  import('./pages/billing/BillingPage').then((m) => ({default: m.BillingPage}))
+);
+
+// Authenticated Productivity App Pages
+const DashboardPage = lazy(() =>
+  import('./pages/app/DashboardPage').then((m) => ({default: m.DashboardPage}))
+);
+const TasksPage = lazy(() =>
+  import('./pages/app/TasksPage').then((m) => ({default: m.TasksPage}))
+);
+const IdeasPage = lazy(() =>
+  import('./pages/app/IdeasPage').then((m) => ({default: m.IdeasPage}))
+);
+const PlannerPage = lazy(() =>
+  import('./pages/app/PlannerCalendarPages').then((m) => ({default: m.PlannerPage}))
+);
+const CalendarPage = lazy(() =>
+  import('./pages/app/PlannerCalendarPages').then((m) => ({default: m.CalendarPage}))
+);
+const ProjectsPage = lazy(() =>
+  import('./pages/app/ProjectsGoalsHabitsPages').then((m) => ({default: m.ProjectsPage}))
+);
+const GoalsPage = lazy(() =>
+  import('./pages/app/ProjectsGoalsHabitsPages').then((m) => ({default: m.GoalsPage}))
+);
+const HabitsPage = lazy(() =>
+  import('./pages/app/ProjectsGoalsHabitsPages').then((m) => ({default: m.HabitsPage}))
+);
+const FocusPage = lazy(() =>
+  import('./pages/app/FocusNotesPages').then((m) => ({default: m.FocusPage}))
+);
+const NotesJournalPage = lazy(() =>
+  import('./pages/app/FocusNotesPages').then((m) => ({default: m.NotesJournalPage}))
+);
+const AnalyticsPage = lazy(() =>
+  import('./pages/app/AnalyticsAiPages').then((m) => ({default: m.AnalyticsPage}))
+);
+const AiAssistantPage = lazy(() =>
+  import('./pages/app/AnalyticsAiPages').then((m) => ({default: m.AiAssistantPage}))
+);
+const TemplatesPage = lazy(() =>
+  import('./pages/app/WorkspaceUtilityPages').then((m) => ({default: m.TemplatesPage}))
+);
+const NotificationsPage = lazy(() =>
+  import('./pages/app/WorkspaceUtilityPages').then((m) => ({default: m.NotificationsPage}))
+);
+const GlobalSearchPage = lazy(() =>
+  import('./pages/app/WorkspaceUtilityPages').then((m) => ({default: m.GlobalSearchPage}))
+);
+const SupportPage = lazy(() =>
+  import('./pages/app/WorkspaceUtilityPages').then((m) => ({default: m.SupportPage}))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/app/WorkspaceUtilityPages').then((m) => ({default: m.SettingsPage}))
+);
+
+// Private Super Admin Console
+const AdminConsolePage = lazy(() =>
+  import('./pages/admin/AdminConsolePage').then((m) => ({default: m.AdminConsolePage}))
+);
+
+const RouteFallback = () => (
+  <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1220] text-sm text-slate-500">
+    Loading NexaDay...
+  </div>
+);
+
+export default function App() {
+  const bootstrapAuth = useAppStore((s) => s.bootstrapAuth);
+
+  useEffect(() => {
+    registerServiceWorker();
+    bootstrapAuth();
+  }, [bootstrapAuth]);
+
+  return (
+    <BrowserRouter>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          {/* Public Marketing & Legal Routes */}
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/features" element={<FeaturesPage />} />
+          <Route path="/pricing" element={<PricingPage />} />
+          <Route path="/blog" element={<BlogPage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/contact" element={<ContactPage />} />
+          <Route path="/privacy" element={<LegalPage kind="privacy" />} />
+          <Route path="/terms" element={<LegalPage kind="terms" />} />
+
+          {/* Auth, Onboarding & Subscription Checkout */}
+          <Route path="/auth" element={<AuthPage />} />
+          <Route path="/onboarding" element={<OnboardingPage />} />
+          <Route path="/upgrade" element={<UpgradePage />} />
+          <Route path="/billing" element={<BillingPage />} />
+          <Route path="/support" element={<SupportPage />} />
+
+          {/* Private Authenticated Productivity Workspace */}
+          <Route
+            path="/app"
+            element={
+              <AppShell>
+                <DashboardPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/tasks"
+            element={
+              <AppShell>
+                <TasksPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/ideas"
+            element={
+              <AppShell>
+                <IdeasPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/planner"
+            element={
+              <AppShell>
+                <PlannerPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/calendar"
+            element={
+              <AppShell>
+                <CalendarPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/projects"
+            element={
+              <AppShell>
+                <ProjectsPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/goals"
+            element={
+              <AppShell>
+                <GoalsPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/habits"
+            element={
+              <AppShell>
+                <HabitsPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/focus"
+            element={
+              <AppShell>
+                <FocusPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/notes"
+            element={
+              <AppShell>
+                <NotesJournalPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/analytics"
+            element={
+              <AppShell>
+                <AnalyticsPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/ai"
+            element={
+              <AppShell>
+                <AiAssistantPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/templates"
+            element={
+              <AppShell>
+                <TemplatesPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/notifications"
+            element={
+              <AppShell>
+                <NotificationsPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/search"
+            element={
+              <AppShell>
+                <GlobalSearchPage />
+              </AppShell>
+            }
+          />
+          <Route
+            path="/app/settings"
+            element={
+              <AppShell>
+                <SettingsPage />
+              </AppShell>
+            }
+          />
+
+          {/* Private Admin Console (Never linked publicly) */}
+          <Route path="/management" element={<AdminConsolePage />} />
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </BrowserRouter>
+  );
+}

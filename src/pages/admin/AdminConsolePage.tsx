@@ -1,0 +1,871 @@
+import React, {useEffect, useState} from 'react';
+import {
+  Activity,
+  Bot,
+  CreditCard,
+  FileText,
+  HelpCircle,
+  KeyRound,
+  RefreshCw,
+  ShieldAlert,
+  Tag,
+  Users,
+} from 'lucide-react';
+import {BrandLogo} from '../../components/BrandLogo';
+import {apiFetch, setMemoryAuthToken} from '../../lib/api';
+
+type AdminTab =
+  | 'overview'
+  | 'users'
+  | 'plans'
+  | 'fx'
+  | 'orders'
+  | 'ai'
+  | 'coupons'
+  | 'cms'
+  | 'support'
+  | 'audit';
+
+interface BootstrapStatus {
+  hasSuperAdmin: boolean;
+  hasEnvPasscode: boolean;
+}
+
+export const AdminConsolePage: React.FC = () => {
+  const [statusLoading, setStatusLoading] = useState(true);
+  const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus>({
+    hasSuperAdmin: true,
+    hasEnvPasscode: false,
+  });
+  const [adminUser, setAdminUser] = useState<{
+    id: string;
+    email: string;
+    role: string;
+    displayName: string;
+  } | null>(null);
+
+  // First-run bootstrap state
+  const [setupEmail, setSetupEmail] = useState('');
+  const [setupName, setSetupName] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
+  const [totpProvisioned, setTotpProvisioned] = useState<{
+    totpSecret: string;
+    otpauthUri: string;
+    currentVerificationCodeHint: string;
+  } | null>(null);
+
+  // Login MFA state
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Dashboard tabs & data
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [overview, setOverview] = useState<Record<string, any> | null>(null);
+  const [users, setUsers] = useState<any[]>([]);
+  const [plans, setPlans] = useState<any[]>([]);
+  const [fxData, setFxData] = useState<any>(null);
+  const [orders, setOrders] = useState<any[]>([]);
+  const [aiSettings, setAiSettings] = useState<any>(null);
+  const [coupons, setCoupons] = useState<any[]>([]);
+  const [cmsData, setCmsData] = useState<any>(null);
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Emergency FX override form
+  const [overrideRate, setOverrideRate] = useState('');
+  const [overrideSource, setOverrideSource] = useState('Bank of Ghana Reference');
+  const [overrideReason, setOverrideReason] = useState('');
+
+  // New coupon form
+  const [couponCode, setCouponCode] = useState('');
+  const [couponType, setCouponType] = useState<'percent' | 'fixed_usd_cents'>('percent');
+  const [couponVal, setCouponVal] = useState(20);
+
+  const checkBootstrap = async () => {
+    setStatusLoading(true);
+    try {
+      const st = await apiFetch<BootstrapStatus>('/api/admin/bootstrap-status');
+      setBootstrapStatus(st);
+    } finally {
+      setStatusLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    checkBootstrap();
+  }, []);
+
+  const loadTab = async (targetTab: AdminTab) => {
+    setFeedback(null);
+    if (targetTab === 'overview') {
+      setOverview(await apiFetch('/api/admin/overview'));
+    } else if (targetTab === 'users') {
+      const d = await apiFetch<{users: any[]}>('/api/admin/users');
+      setUsers(d.users);
+    } else if (targetTab === 'plans') {
+      const d = await apiFetch<{plans: any[]}>('/api/admin/plans');
+      setPlans(d.plans);
+    } else if (targetTab === 'fx') {
+      setFxData(await apiFetch('/api/admin/exchange-rate'));
+    } else if (targetTab === 'orders') {
+      const d = await apiFetch<{orders: any[]}>('/api/admin/orders');
+      setOrders(d.orders);
+    } else if (targetTab === 'ai') {
+      setAiSettings(await apiFetch('/api/admin/ai-settings'));
+    } else if (targetTab === 'coupons') {
+      const d = await apiFetch<{coupons: any[]}>('/api/admin/coupons');
+      setCoupons(d.coupons);
+    } else if (targetTab === 'cms') {
+      setCmsData(await apiFetch('/api/admin/cms'));
+    } else if (targetTab === 'support') {
+      const d = await apiFetch<{tickets: any[]}>('/api/admin/support');
+      setTickets(d.tickets);
+    } else if (targetTab === 'audit') {
+      const d = await apiFetch<{logs: any[]}>('/api/admin/audit-logs');
+      setAuditLogs(d.logs);
+    }
+  };
+
+  useEffect(() => {
+    if (adminUser) {
+      loadTab(tab).catch(() => {});
+    }
+  }, [adminUser, tab]);
+
+  const handleBootstrap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    try {
+      const res = await apiFetch<{
+        totpSecret: string;
+        otpauthUri: string;
+        currentVerificationCodeHint: string;
+      }>('/api/admin/bootstrap', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: setupEmail,
+          displayName: setupName,
+          password: setupPassword,
+        }),
+      });
+      setTotpProvisioned(res);
+      setLoginEmail(setupEmail);
+      setLoginPassword(setupPassword);
+      setTotpCode(res.currentVerificationCodeHint);
+      setBootstrapStatus({hasSuperAdmin: true, hasEnvPasscode: bootstrapStatus.hasEnvPasscode});
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Bootstrap failed.');
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        token: string;
+        user: {id: string; email: string; role: string; displayName: string};
+      }>('/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: loginEmail,
+          password: loginPassword,
+          totpCode,
+        }),
+      });
+      setMemoryAuthToken(res.token);
+      setAdminUser(res.user);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+    }
+  };
+
+  if (statusLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-300 text-sm">
+        Checking management console state...
+      </div>
+    );
+  }
+
+  if (!adminUser) {
+    return (
+      <div className="min-h-screen bg-[#0B1220] text-slate-100 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#101828] p-7 space-y-6 shadow-2xl">
+          <div className="flex items-center justify-between">
+            <BrandLogo heightClass="h-7" />
+            <span className="text-xs font-semibold text-blue-400">Operations Console</span>
+          </div>
+
+          {!bootstrapStatus.hasSuperAdmin ? (
+            <form onSubmit={handleBootstrap} className="space-y-4">
+              <div>
+                <h1 className="text-lg font-bold">Initial Super Admin Claim</h1>
+                <p className="text-xs text-slate-400 mt-1">
+                  First-run setup. Once claimed, public bootstrap locks permanently and requires password + TOTP MFA.
+                </p>
+              </div>
+              <input
+                type="email"
+                value={setupEmail}
+                onChange={(e) => setSetupEmail(e.target.value)}
+                placeholder="Admin Email"
+                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                required
+              />
+              <input
+                type="text"
+                value={setupName}
+                onChange={(e) => setSetupName(e.target.value)}
+                placeholder="Full Name"
+                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                required
+              />
+              <input
+                type="password"
+                value={setupPassword}
+                onChange={(e) => setSetupPassword(e.target.value)}
+                placeholder="Strong Passphrase (10+ chars)"
+                minLength={10}
+                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                required
+              />
+              {authError && <p className="text-xs text-red-400">{authError}</p>}
+              <button
+                type="submit"
+                className="w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-semibold"
+              >
+                Provision Super Admin & Generate TOTP
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <h1 className="text-lg font-bold flex items-center gap-2">
+                  <KeyRound className="w-5 h-5 text-blue-400" />
+                  <span>Super Admin MFA Sign In</span>
+                </h1>
+                <p className="text-xs text-slate-400 mt-1">
+                  Separate administrative credential + 6-digit TOTP authenticator verification required.
+                </p>
+              </div>
+
+              {totpProvisioned && (
+                <div className="rounded-xl border border-emerald-700 bg-emerald-950/40 p-3 text-xs space-y-1">
+                  <div className="font-bold text-emerald-300">
+                    Save Your Authenticator TOTP Secret Now:
+                  </div>
+                  <div className="font-mono break-all text-white">{totpProvisioned.totpSecret}</div>
+                  <div className="text-slate-300">
+                    Current verification code: <strong className="font-mono">{totpProvisioned.currentVerificationCodeHint}</strong>
+                  </div>
+                </div>
+              )}
+
+              <input
+                type="email"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="Admin Email"
+                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                required
+              />
+              <input
+                type="password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Admin Password"
+                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                required
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                placeholder="6-Digit TOTP Code"
+                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm font-mono tracking-widest"
+              />
+              {authError && <p className="text-xs text-red-400">{authError}</p>}
+              <button
+                type="submit"
+                className="w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-semibold"
+              >
+                Authenticate to Management Console
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const navItems: Array<{id: AdminTab; label: string; icon: React.ElementType}> = [
+    {id: 'overview', label: 'Business Overview', icon: Activity},
+    {id: 'users', label: 'Users & Trials', icon: Users},
+    {id: 'plans', label: 'USD Plans', icon: Tag},
+    {id: 'fx', label: 'USD/GHS Rate', icon: RefreshCw},
+    {id: 'orders', label: 'Orders & Refunds', icon: CreditCard},
+    {id: 'ai', label: 'AI Governance', icon: Bot},
+    {id: 'coupons', label: 'Coupons', icon: Tag},
+    {id: 'cms', label: 'CMS Content', icon: FileText},
+    {id: 'support', label: 'Support Desk', icon: HelpCircle},
+    {id: 'audit', label: 'Audit Logs', icon: ShieldAlert},
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] text-[#101828] dark:text-slate-100">
+      <header className="h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] px-6 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <BrandLogo heightClass="h-6" />
+          <span className="text-xs font-bold text-[#2563EB]">Private Management Console</span>
+        </div>
+        <div className="flex items-center gap-4 text-xs">
+          <span className="text-slate-500">
+            {adminUser.email} · {adminUser.role}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setMemoryAuthToken(null);
+              setAdminUser(null);
+            }}
+            className="text-red-600 font-semibold"
+          >
+            Sign Out
+          </button>
+        </div>
+      </header>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <aside className="lg:col-span-3 space-y-1">
+          {navItems.map((n) => {
+            const Icon = n.icon;
+            return (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => setTab(n.id)}
+                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-left ${
+                  tab === n.id
+                    ? 'bg-[#2563EB] text-white'
+                    : 'bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{n.label}</span>
+              </button>
+            );
+          })}
+        </aside>
+
+        <main className="lg:col-span-9 space-y-5">
+          {feedback && (
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
+              {feedback}
+            </div>
+          )}
+
+          {/* OVERVIEW */}
+          {tab === 'overview' && overview && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4">
+                  <div className="text-xs text-slate-500">Customer Accounts</div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums">
+                    {overview.metrics.totalUsers}
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400 tabular-nums">
+                    {overview.metrics.activeTrials} active trials · {overview.metrics.expiredTrials} expired
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4">
+                  <div className="text-xs text-slate-500">USD Recurring (MRR / ARR)</div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums">
+                    ${overview.metrics.mrrUsdDollars.toFixed(2)}
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400 tabular-nums">
+                    ARR ${overview.metrics.arrUsdDollars.toFixed(2)} · {overview.metrics.activeSubscriptions} paid
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4">
+                  <div className="text-xs text-slate-500">GHS Collected (Paystack)</div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums">
+                    GHS {overview.metrics.grossCollectedGhs.toFixed(2)}
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400 tabular-nums">
+                    Net GHS {overview.metrics.netCollectedGhs.toFixed(2)} (after fees/refunds)
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4">
+                  <div className="text-xs text-slate-500">AI Requests & Conversion</div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums">
+                    {overview.metrics.trialConversionRatePct}%
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400 tabular-nums">
+                    {overview.metrics.aiRequestsCount} AI calls · {overview.metrics.aiTokensConsumed} tokens
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 text-xs space-y-1">
+                <div className="font-bold">Infrastructure & FX Status</div>
+                <div className="text-slate-500">{overview.infrastructure.runtime}</div>
+                <div className="text-slate-500">{overview.infrastructure.freeTierNote}</div>
+                {overview.exchangeRate && (
+                  <div className="text-slate-600 dark:text-slate-300 tabular-nums pt-1">
+                    Active FX Rate: 1 USD = {overview.exchangeRate.rate} GHS ({overview.exchangeRate.provider})
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* USERS & TRIALS */}
+          {tab === 'users' && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 overflow-x-auto">
+              <h2 className="text-base font-bold mb-3">Registered Accounts & Trials (Metadata Only)</h2>
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                    <th className="py-2 pr-3">Account</th>
+                    <th className="py-2 pr-3">Role / State</th>
+                    <th className="py-2 pr-3">Trial End</th>
+                    <th className="py-2 pr-3">Subscription</th>
+                    <th className="py-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.id} className="border-b border-slate-100 dark:border-slate-800">
+                      <td className="py-2.5 pr-3">
+                        <div className="font-semibold">{u.display_name}</div>
+                        <div className="text-slate-400">{u.email}</div>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        {u.role} {u.is_suspended ? '· Suspended' : ''}
+                      </td>
+                      <td className="py-2.5 pr-3 tabular-nums">
+                        {u.trial_end_at ? String(u.trial_end_at).slice(0, 16) : '—'}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        {u.sub_plan ? `${u.sub_plan} (${u.sub_status})` : 'None'}
+                      </td>
+                      <td className="py-2.5 space-x-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiFetch(`/api/admin/users/${u.id}/extend-trial`, {
+                              method: 'POST',
+                              body: JSON.stringify({hours: 48, reason: 'Admin support extension'}),
+                            });
+                            setFeedback(`Extended trial for ${u.email} by 48 hours.`);
+                            loadTab('users');
+                          }}
+                          className="text-[#2563EB] font-semibold"
+                        >
+                          +48h Trial
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiFetch(`/api/admin/users/${u.id}/suspend`, {
+                              method: 'POST',
+                              body: JSON.stringify({suspend: !u.is_suspended}),
+                            });
+                            loadTab('users');
+                          }}
+                          className="text-red-600 font-semibold"
+                        >
+                          {u.is_suspended ? 'Restore' : 'Suspend'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* PLANS (USD ONLY) */}
+          {tab === 'plans' && (
+            <div className="space-y-4">
+              <div className="text-xs text-slate-500">
+                Base pricing is strictly denominated in integer USD cents. Checkout GHS totals update dynamically from the live USD/GHS rate.
+              </div>
+              {plans.map((p) => (
+                <div
+                  key={p.id}
+                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 flex flex-wrap items-center justify-between gap-4"
+                >
+                  <div>
+                    <div className="font-bold text-base">{p.name} ({p.code})</div>
+                    <div className="text-xs text-slate-500 tabular-nums mt-1">
+                      Monthly: ${(p.usdMonthlyCents / 100).toFixed(2)} ({p.usdMonthlyCents} cents) · Annual: $
+                      {(p.usdAnnualCents / 100).toFixed(2)} · AI Credits: {p.aiCreditsAllocation}/mo
+                    </div>
+                  </div>
+                  {p.code !== 'trial' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const nextMonthly = window.prompt(
+                          `Enter new monthly USD cents for ${p.name} (current ${p.usdMonthlyCents}):`,
+                          String(p.usdMonthlyCents)
+                        );
+                        if (!nextMonthly) return;
+                        await apiFetch(`/api/admin/plans/${p.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({usdMonthlyCents: Number(nextMonthly)}),
+                        });
+                        setFeedback(`Updated USD pricing for ${p.name}.`);
+                        loadTab('plans');
+                      }}
+                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                    >
+                      Edit USD Pricing
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* EXCHANGE RATE */}
+          {tab === 'fx' && fxData && (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="text-xs text-slate-500">Current Approved USD → GHS Rate</div>
+                  <div className="text-2xl font-bold tabular-nums mt-1">
+                    {fxData.current
+                      ? `1 USD = ${fxData.current.rate} GHS`
+                      : 'No approved exchange rate available'}
+                  </div>
+                  {fxData.current && (
+                    <div className="text-xs text-slate-400 mt-1 tabular-nums">
+                      Provider: {fxData.current.provider} · Age: {fxData.current.ageHours}h (max{' '}
+                      {fxData.maxAgeHours}h) · Quote TTL: {fxData.quotationValidityMinutes}m
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await apiFetch('/api/admin/exchange-rate/refresh', {method: 'POST'});
+                    setFeedback('Refreshed live USD/GHS rate from open.er-api.com');
+                    loadTab('fx');
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-[#2563EB] text-white text-xs font-semibold flex items-center gap-2"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Fetch Live Rate Now</span>
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 space-y-3">
+                <h3 className="text-sm font-bold">Audited Emergency FX Override (Outage Only)</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="number"
+                    step="0.0001"
+                    value={overrideRate}
+                    onChange={(e) => setOverrideRate(e.target.value)}
+                    placeholder="Rate (e.g. 15.25)"
+                    className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={overrideSource}
+                    onChange={(e) => setOverrideSource(e.target.value)}
+                    placeholder="Source citation"
+                    className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Reason for override"
+                    className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await apiFetch('/api/admin/exchange-rate/override', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        rate: Number(overrideRate),
+                        source: overrideSource,
+                        reason: overrideReason,
+                        validHours: 24,
+                      }),
+                    });
+                    setFeedback('Emergency FX override recorded in audit log.');
+                    loadTab('fx');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold"
+                >
+                  Apply 24h Emergency Override
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ORDERS & REFUNDS */}
+          {tab === 'orders' && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 overflow-x-auto">
+              <h2 className="text-base font-bold mb-3">Payment Orders & Paystack Ledger</h2>
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                    <th className="py-2 pr-3">Reference</th>
+                    <th className="py-2 pr-3">Customer</th>
+                    <th className="py-2 pr-3">USD → GHS</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {orders.map((o) => (
+                    <tr key={o.id} className="border-b border-slate-100 dark:border-slate-800">
+                      <td className="py-2.5 pr-3 font-mono">{o.payment_reference}</td>
+                      <td className="py-2.5 pr-3">{o.user_email}</td>
+                      <td className="py-2.5 pr-3 tabular-nums">
+                        ${(o.final_usd_cents / 100).toFixed(2)} → GHS {Number(o.payable_ghs).toFixed(2)} (@{o.applied_rate})
+                      </td>
+                      <td className="py-2.5 pr-3 capitalize">{o.status}</td>
+                      <td className="py-2.5">
+                        {o.status === 'verified' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiFetch(`/api/admin/orders/${o.id}/refund`, {
+                                method: 'POST',
+                                body: JSON.stringify({reason: 'Admin refund reversal'}),
+                              });
+                              setFeedback(`Order ${o.payment_reference} marked refunded.`);
+                              loadTab('orders');
+                            }}
+                            className="text-red-600 font-semibold"
+                          >
+                            Mark Refunded
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* AI GOVERNANCE */}
+          {tab === 'ai' && aiSettings && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 space-y-4 text-xs">
+              <h2 className="text-base font-bold">AI Operations & Safety Controls</h2>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await apiFetch('/api/admin/ai-settings', {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        ai_emergency_shutdown: !aiSettings.ai_emergency_shutdown,
+                      }),
+                    });
+                    loadTab('ai');
+                  }}
+                  className={`px-4 py-2.5 rounded-xl font-semibold ${
+                    aiSettings.ai_emergency_shutdown
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-red-600 text-white'
+                  }`}
+                >
+                  {aiSettings.ai_emergency_shutdown
+                    ? 'Lift Emergency AI Shutdown'
+                    : 'Trigger Emergency AI Kill Switch'}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <div>
+                  <div className="font-semibold mb-1">Active AI Mode</div>
+                  <select
+                    value={aiSettings.ai_mode}
+                    onChange={async (e) => {
+                      await apiFetch('/api/admin/ai-settings', {
+                        method: 'PATCH',
+                        body: JSON.stringify({ai_mode: e.target.value}),
+                      });
+                      loadTab('ai');
+                    }}
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                  >
+                    <option value="offline_only">Mode A — Offline Rule-Based Only</option>
+                    <option value="free_gemini_generic">Mode B — Free Gemini Generic Planning</option>
+                  </select>
+                </div>
+                <div>
+                  <div className="font-semibold mb-1">Permitted Free-Tier Model</div>
+                  <select
+                    value={aiSettings.ai_model}
+                    onChange={async (e) => {
+                      await apiFetch('/api/admin/ai-settings', {
+                        method: 'PATCH',
+                        body: JSON.stringify({ai_model: e.target.value}),
+                      });
+                      loadTab('ai');
+                    }}
+                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                  >
+                    <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                    <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* COUPONS */}
+          {tab === 'coupons' && (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 flex flex-wrap gap-3">
+                <input
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value)}
+                  placeholder="COUPON CODE (e.g. LAUNCH20)"
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs uppercase"
+                />
+                <select
+                  value={couponType}
+                  onChange={(e) =>
+                    setCouponType(e.target.value as 'percent' | 'fixed_usd_cents')
+                  }
+                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs"
+                >
+                  <option value="percent">% Discount (USD)</option>
+                  <option value="fixed_usd_cents">Fixed USD Cents</option>
+                </select>
+                <input
+                  type="number"
+                  value={couponVal}
+                  onChange={(e) => setCouponVal(Number(e.target.value))}
+                  className="w-24 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await apiFetch('/api/admin/coupons', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        code: couponCode,
+                        discountType: couponType,
+                        discountValue: couponVal,
+                      }),
+                    });
+                    setCouponCode('');
+                    setFeedback('Coupon created.');
+                    loadTab('coupons');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold"
+                >
+                  Create USD Coupon
+                </button>
+              </div>
+              <div className="space-y-2">
+                {coupons.map((c) => (
+                  <div
+                    key={c.id}
+                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] flex justify-between text-xs"
+                  >
+                    <span className="font-mono font-bold">{c.code}</span>
+                    <span className="tabular-nums">
+                      {c.discount_type} · {c.discount_value} · Redeemed {c.redemption_count}x
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* CMS */}
+          {tab === 'cms' && cmsData && (
+            <div className="space-y-3">
+              {(cmsData.sections || []).map((s: any) => (
+                <div
+                  key={s.key}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] space-y-2 text-xs"
+                >
+                  <div className="flex justify-between font-bold">
+                    <span>
+                      {s.key} — {s.title}
+                    </span>
+                    <span className="text-slate-400">{s.status}</span>
+                  </div>
+                  <div className="text-slate-500 truncate">{s.body_html}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* SUPPORT DESK */}
+          {tab === 'support' && (
+            <div className="space-y-3">
+              {tickets.map((t) => (
+                <div
+                  key={t.id}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] space-y-2 text-xs"
+                >
+                  <div className="flex justify-between">
+                    <span className="font-bold">{t.subject}</span>
+                    <span className="capitalize">{t.status}</span>
+                  </div>
+                  <div className="text-slate-400">{t.user_email} · {t.category}</div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const reply = window.prompt(`Reply to ${t.user_email}:`);
+                      if (!reply) return;
+                      await apiFetch(`/api/admin/support/${t.id}/reply`, {
+                        method: 'POST',
+                        body: JSON.stringify({body: reply, status: 'resolved'}),
+                      });
+                      setFeedback('Reply sent and ticket resolved.');
+                      loadTab('support');
+                    }}
+                    className="text-[#2563EB] font-semibold"
+                  >
+                    Reply & Resolve
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* AUDIT LOGS */}
+          {tab === 'audit' && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 space-y-2 text-xs">
+              {auditLogs.map((l) => (
+                <div
+                  key={l.id}
+                  className="py-2 border-b border-slate-100 dark:border-slate-800 flex flex-wrap justify-between gap-2"
+                >
+                  <span>
+                    <strong>{l.action}</strong> · {l.target_type}:{l.target_id} ({l.reason || '—'})
+                  </span>
+                  <span className="text-slate-400 tabular-nums">{l.created_at}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,3877 @@
+# NEXADAY — ULTIMATE COMMERCIAL SAAS DEVELOPMENT MASTER PROMPT
+
+## 1. ROLE AND PROJECT OBJECTIVE
+
+Act as a senior full-stack software engineer, SaaS architect, AI integration specialist, UI/UX designer, cybersecurity engineer, database engineer, payment integration specialist, DevOps engineer, business strategist and quality assurance engineer.
+
+Your assignment is to build and upgrade NexaDay into a complete, secure, scalable, intelligent, monetizable and production-oriented SaaS platform.
+
+**Application name:** NexaDay
+
+**Parent company:** NexaFlow Technologies
+
+**Tagline:** Plan your day. Capture your ideas. Make things happen.
+
+**Business model:** Subscription-based SaaS with a seven-day free trial.
+
+**Initial market:** Ghana.
+
+**Expansion market:** Africa and international customers.
+
+NexaDay must become a comprehensive personal productivity, idea management, project execution and personal development application.
+
+The application must combine:
+
+- Daily productivity management.
+- Task management.
+- Intelligent daily planning.
+- Spontaneous idea capture.
+- Business idea development.
+- Research planning.
+- Project management.
+- Goal tracking.
+- Habit tracking.
+- Calendar management.
+- Focus and time management.
+- Personal notes.
+- Journaling.
+- Productivity analytics.
+- AI-powered assistance.
+
+The signature product workflow must be:
+
+**Capture Idea → Develop Idea → Research and Validate → Create Project → Generate Tasks → Schedule Activities → Execute → Track Progress → Review Results.**
+
+Build a normal responsive website that users can install directly on their smartphones, tablets and computers as a Progressive Web App.
+
+The installed application should feel like a professionally developed mobile application.
+
+Do not generate a native Android application.
+
+Do not use Android Studio, Kotlin, Expo, React Native or Gradle.
+
+Inspect the existing NexaDay project before implementation. Preserve all working features, branding and existing user records.
+
+If no existing project is available, build the complete application from scratch according to this specification.
+
+This document is the final authoritative specification and supersedes all previous conflicting requirements.
+
+---
+
+## 2. NON-NEGOTIABLE REQUIREMENTS
+
+- Seven-day completely free trial.
+- No upfront payment.
+- No payment details required during registration.
+- No credit card required to start the trial.
+- No Mobile Money details required to start the trial.
+- No trial refund guarantee.
+- No automatic payment when the free trial expires.
+- No permanent free customer plan.
+- Mandatory subscription after trial expiration.
+- USD as the only subscription base currency.
+- Automatic USD-to-GHS conversion during payment.
+- No independently fixed Ghanaian cedi subscription prices.
+- Secure Paystack payment integration.
+- Free-tier infrastructure wherever commercially permitted.
+- No automatic activation of paid infrastructure.
+- Real persistent cloud and offline data.
+- Secure authentication.
+- Private super admin dashboard.
+- Real Gemini AI integration within applicable provider restrictions.
+- No mock production data.
+- No fabricated statistics.
+- No fake transactions.
+- No fake AI responses.
+- No nonfunctional buttons.
+- No placeholder features presented as operational.
+- No exposed credentials.
+- No unnecessary user tracking.
+- No advertisements.
+- No selling customer information.
+- No unauthorized access to private user records.
+- No deletion of customer information solely because a subscription expires.
+- Complete mobile-first optimization.
+- Genuine PWA installation.
+- Professional, natural animations.
+- Strong data privacy and security.
+- All core productivity functions must operate independently of external generative AI.
+
+Build actual functional software, not a static demonstration.
+
+Every button, page, form, chart and dashboard must be connected to real application logic.
+
+---
+
+## 3. TECHNOLOGY STACK
+
+Use the following technologies.
+
+| Component | Technology |
+|---|---|
+| AI-assisted development | Google AI Studio |
+| Frontend | React |
+| Programming language | TypeScript |
+| Build system | Vite |
+| Styling | Tailwind CSS |
+| Navigation | React Router |
+| State management | Zustand |
+| Backend | Cloudflare Workers |
+| Cloud database | Cloudflare D1 |
+| Offline database | IndexedDB with Dexie.js |
+| Hosting | Cloudflare Workers static assets |
+| Authentication | Google OAuth |
+| Session management | Secure server-side sessions |
+| AI integration | Google Gemini API |
+| Payment processing | Paystack |
+| Exchange rate service | ExchangeRate-API open-access API |
+| Bot protection | Cloudflare Turnstile |
+| Scheduled backend jobs | Cloudflare Cron Triggers |
+| Notifications | Web Push and in-app notifications |
+| Charts | Recharts |
+| Animations | Motion |
+| Icons | Lucide |
+| Date management | date-fns |
+| Validation | Zod |
+| Unit testing | Vitest |
+| End-to-end testing | Playwright |
+| Version control | GitHub |
+| Mobile installation | Progressive Web App |
+
+Use stable, mutually compatible versions of all dependencies.
+
+Enable strict TypeScript.
+
+Do not require Firebase or Supabase.
+
+Do not introduce MongoDB without the project owner's approval.
+
+Use Cloudflare free-tier infrastructure initially.
+
+Use a free Cloudflare application subdomain where appropriate.
+
+Do not require a paid custom domain during initial development.
+
+Cloudflare R2 and other optional storage services must remain disabled until their billing requirements and operational costs have been approved.
+
+Do not use hosting services whose free plans prohibit commercial use.
+
+If Google AI Studio cannot execute Cloudflare infrastructure directly within its preview environment, generate the actual Cloudflare-compatible backend and provide a documented local development workflow.
+
+Do not substitute fake production services for unavailable infrastructure.
+
+---
+
+## 4. PROVIDED LOGOS AND BRAND ASSETS
+
+Two official NexaDay logo images will be attached to this prompt.
+
+### Image 1: Square favicon and application icon
+
+Use the supplied square logo for:
+
+- Browser favicon.
+- Browser tab icon.
+- PWA installation icon.
+- Android home-screen application icon.
+- Apple touch icon.
+- Desktop application icon.
+- Application loading screen.
+- Splash experience.
+- Application shortcuts.
+- Notification icons where appropriate.
+
+Generate appropriately optimized versions of the supplied icon:
+
+- 16 × 16 pixels.
+- 32 × 32 pixels.
+- 48 × 48 pixels.
+- 180 × 180 pixels.
+- 192 × 192 pixels.
+- 512 × 512 pixels.
+- Dedicated maskable PWA icons.
+
+Preserve the original foreground design, transparency, colors and proportions.
+
+Respect the maskable icon safe area.
+
+Provide appropriate padding and background treatment for platform-specific icons without altering the core logo.
+
+### Image 2: Horizontal website logo
+
+Use the supplied horizontal NexaDay wordmark for:
+
+- Public website navigation.
+- Landing page.
+- Authentication pages.
+- Pricing page.
+- Checkout page.
+- Onboarding.
+- Desktop sidebar.
+- Website footer.
+- Subscription upgrade page.
+- Private administrative dashboard.
+- Other appropriate branding locations.
+
+Do not redesign either supplied logo.
+
+Do not generate replacement logos.
+
+Do not distort, stretch, recolor or unnecessarily crop the logos.
+
+Where the horizontal wordmark has insufficient contrast in dark mode, provide an appropriate contrasting background rather than modifying the supplied logo without approval.
+
+Optimize assets for performance.
+
+Ensure branding is consistent throughout the website and installed application.
+
+---
+
+## 5. BRAND IDENTITY AND DESIGN SYSTEM
+
+Use the following NexaDay colors:
+
+- Primary Deep Navy: #101828.
+- Secondary Electric Blue: #2563EB.
+- Accent Violet: #7C3AED.
+- Success Green: #16A34A.
+- Warning Amber: #F59E0B.
+- Error Red: #DC2626.
+- Light Background: #F8FAFC.
+- Dark Background: #0B1220.
+
+Create a premium, modern, minimalist and professional interface.
+
+Do not make NexaDay look like a generic AI-generated dashboard.
+
+Use:
+
+- Modern typography.
+- Clear visual hierarchy.
+- Balanced whitespace.
+- Consistent spacing.
+- Professional cards.
+- Subtle shadows.
+- Attractive progress indicators.
+- Clean forms.
+- Professional iconography.
+- Accessible color contrast.
+- Consistent component styling.
+
+Support light mode, dark mode and system appearance.
+
+Persist user appearance preferences.
+
+### Professional animations
+
+Implement smooth, natural and non-robotic animations.
+
+Include:
+
+- Page transitions.
+- Modal transitions.
+- Task completion animations.
+- Animated progress indicators.
+- Expandable cards.
+- Navigation transitions.
+- Sidebar interactions.
+- Subtle hover effects.
+- Notification transitions.
+- Professional loading states.
+- Appropriate public-page scroll animations.
+
+Prioritize transform and opacity animations.
+
+Avoid excessive gradients, distracting motion and animations that interfere with usability.
+
+Respect reduced-motion accessibility preferences.
+
+---
+
+## 6. PUBLIC WEBSITE AND LANDING PAGE
+
+Create a modern, persuasive, conversion-focused SaaS website.
+
+Include:
+
+- Responsive navigation.
+- Hero section.
+- NexaDay branding.
+- Clear product value proposition.
+- Actual product screenshots.
+- Feature demonstrations.
+- Idea Vault demonstration.
+- AI productivity assistance overview.
+- Idea-to-project workflow.
+- Productivity analytics overview.
+- Subscription pricing.
+- Monthly and annual pricing toggle.
+- Feature comparison.
+- Seven-day free trial explanation.
+- PWA installation instructions.
+- Security and privacy information.
+- Frequently asked questions.
+- About NexaDay.
+- Blog.
+- Contact page.
+- Customer support center.
+- Privacy Policy.
+- Terms of Service.
+- Subscription and Cancellation Policy.
+- Paid-transaction refund policy where applicable.
+- Login and registration buttons.
+
+Primary call to action:
+
+**Start Your 7-Day Free Trial**
+
+Supporting message:
+
+**No credit card required. No upfront payment.**
+
+Secondary call to action:
+
+**Explore NexaDay**
+
+Clearly explain that a paid subscription is required after the free trial expires.
+
+Do not create misleading advertisements.
+
+Do not display fake reviews, fabricated testimonials, invented customer counts or unverified awards.
+
+Product demonstrations may contain clearly labeled illustrative information, but actual customer accounts must not contain mock data.
+
+Allow the super administrator to manage public website content without modifying source code.
+
+---
+
+## 7. MOBILE-FIRST OPTIMIZATION
+
+Mobile optimization is a critical release requirement.
+
+Develop the mobile experience first, then adapt it for tablets and desktops.
+
+Do not simply shrink a desktop dashboard to fit a smartphone.
+
+Test the application at approximately:
+
+- 320px.
+- 360px.
+- 375px.
+- 390px.
+- 414px.
+- 430px.
+- 768px.
+- 1024px.
+- 1440px.
+
+Support portrait and landscape layouts where practical.
+
+### Mobile interface requirements
+
+Ensure:
+
+- No horizontal scrolling on ordinary application pages.
+- No overlapping elements.
+- No clipped text.
+- No overflowing cards.
+- No off-screen buttons.
+- No inaccessible forms.
+- No unreadable charts.
+- No excessively small text.
+- No oversized headings.
+- No mobile keyboard obstruction.
+- No floating controls covering important content.
+
+Implement:
+
+- Responsive typography.
+- Responsive cards.
+- Mobile-friendly forms.
+- Touch-friendly buttons.
+- Touch targets of approximately 44–48 CSS pixels.
+- Responsive dialogs.
+- Bottom-sheet interfaces.
+- Mobile safe-area support.
+- Keyboard-aware layouts.
+- Sticky action buttons where useful.
+- Accessible focus states.
+- Responsive charts.
+- Comfortable scrolling.
+- Clear back-navigation behavior.
+- Screen-reader support.
+
+### Mobile navigation
+
+Implement five primary bottom navigation tabs:
+
+1. Home.
+2. Tasks.
+3. Ideas.
+4. Calendar.
+5. More.
+
+The More section should provide access to:
+
+- Projects.
+- Goals.
+- Habits.
+- Focus Mode.
+- Notes.
+- Journal.
+- Analytics.
+- NexaDay AI.
+- Templates.
+- Notifications.
+- Billing.
+- Subscription.
+- Settings.
+- Support.
+
+Provide a floating quick-add button.
+
+Allow users to immediately create:
+
+- Tasks.
+- Ideas.
+- Notes.
+- Projects.
+- Goals.
+- Habits.
+- Journal entries.
+- Calendar events.
+
+Ensure the quick-add button does not obstruct navigation.
+
+On desktop, use a professional responsive sidebar.
+
+### Mobile performance optimization
+
+Optimize for:
+
+- Entry-level Android smartphones.
+- Mid-range smartphones.
+- Limited device memory.
+- Unstable internet connectivity.
+- Slow mobile internet.
+- Expensive mobile data.
+
+Implement:
+
+- Route-based code splitting.
+- Lazy loading.
+- Efficient database queries.
+- Optimized images.
+- Compressed production assets.
+- Controlled caching.
+- Efficient state management.
+- List virtualization where necessary.
+- Efficient chart rendering.
+- Minimal unnecessary re-renders.
+- Batched network requests.
+
+Avoid unnecessary external libraries and large assets.
+
+Target good Core Web Vitals:
+
+- Largest Contentful Paint: 2.5 seconds or less.
+- Interaction to Next Paint: 200 milliseconds or less.
+- Cumulative Layout Shift: 0.1 or less.
+
+Evaluate these targets at the 75th percentile when sufficient field measurements are available.
+
+Do not claim the targets have been achieved without actual measurements.
+
+---
+
+## 8. PROGRESSIVE WEB APP IMPLEMENTATION
+
+NexaDay must be a genuine installable Progressive Web App.
+
+Implement:
+
+- Valid Web App Manifest.
+- Service Worker registration.
+- HTTPS compatibility.
+- Standalone display mode.
+- Application name.
+- Application short name.
+- Correct start URL.
+- Correct application scope.
+- Theme color.
+- Background color.
+- Supplied application icons.
+- Maskable icons.
+- Apple touch icon.
+- Browser favicon.
+- Offline application shell.
+- Offline navigation.
+- Appropriate asset caching.
+- Safe application updates.
+- Application installation detection.
+- Quick-capture shortcuts where supported.
+
+Provide an Install NexaDay button on the public website and in application settings.
+
+Use genuine browser installation functionality where supported.
+
+For Android users, provide Chrome installation instructions.
+
+For iPhone users, provide Safari Add to Home Screen instructions.
+
+For desktop users, provide supported browser installation instructions.
+
+Do not create fake installation buttons.
+
+Detect whether NexaDay is already installed.
+
+Hide unnecessary installation prompts when running in standalone mode.
+
+The installed application must open without the normal browser address bar where supported.
+
+Users must not require:
+
+- Android Studio.
+- Expo.
+- APK files.
+- USB connections.
+- Google Play registration.
+- Apple App Store registration.
+
+Application updates must not intentionally erase local customer records.
+
+Do not cache sensitive authenticated API responses in shared public caches.
+
+---
+
+## 9. AUTHENTICATION AND USER ACCOUNTS
+
+Implement secure multi-user authentication.
+
+Initially support:
+
+- Sign up with Google.
+- Sign in with Google.
+- Verified user identities.
+- Secure logout.
+- Session expiration.
+- Session revocation.
+- Account management.
+- Profile management.
+- Connected device management.
+- Account deletion.
+- Privacy-related data export.
+
+Use secure HttpOnly cookies and appropriate SameSite settings.
+
+Implement:
+
+- OAuth state validation.
+- Nonce validation where applicable.
+- Token signature verification.
+- Issuer validation.
+- Audience validation.
+- Expiration validation.
+- CSRF protection.
+- Account enumeration protection.
+- Rate limiting.
+- Bot protection.
+
+Use established authentication libraries and secure identity-provider integrations.
+
+Never trust frontend claims about identity or administrative roles.
+
+Optional email and password authentication must remain disabled until secure password hashing, email verification, password recovery and transactional email are operational.
+
+Never require payment information during registration.
+
+Apply age and regional eligibility controls to Gemini-powered features in accordance with applicable provider requirements.
+
+---
+
+## 10. AUTOMATIC SEVEN-DAY FREE TRIAL
+
+Immediately after successful registration and identity verification, automatically activate a seven-day free trial.
+
+The user must not be required to:
+
+- Select a paid subscription.
+- Enter card information.
+- Enter Mobile Money information.
+- Make a payment.
+- Pay a deposit.
+- Approve automatic billing.
+
+Do not create a payment transaction during trial activation.
+
+Do not implement upfront trial payments.
+
+Do not implement a trial refund guarantee.
+
+Do not automatically charge users when their trial expires.
+
+The trial must last exactly 168 hours from successful activation.
+
+Use authoritative server time in UTC.
+
+Store:
+
+- User ID.
+- Trial eligibility.
+- Trial start timestamp.
+- Trial expiration timestamp.
+- Trial status.
+- Trial usage.
+- Trial conversion status.
+
+Allow only one introductory free trial per eligible verified customer.
+
+Prevent ordinary trial resets through browser storage deletion, device changes, logging out, reinstallation and repeated registration using the same verified identity.
+
+Apply proportionate abuse-prevention controls.
+
+Do not collect unnecessary personal information.
+
+---
+
+## 11. CUSTOMER ONBOARDING
+
+After registration and automatic trial activation, guide users through a professional onboarding experience.
+
+Introduce:
+
+1. Daily planning.
+2. Task management.
+3. Idea Vault.
+4. Projects.
+5. Goals and habits.
+6. Productivity analytics.
+7. Intelligent assistance.
+8. Application installation.
+
+Ask users for optional information such as:
+
+- Display name.
+- Occupation.
+- Primary productivity objectives.
+- Preferred working hours.
+- Timezone.
+- Planning preferences.
+- Notification preferences.
+- Preferred theme.
+
+Allow optional questions to be skipped.
+
+After onboarding, display a genuine empty dashboard.
+
+Do not populate accounts with sample tasks, sample ideas, fake projects or fabricated statistics.
+
+---
+
+## 12. TRIAL COUNTDOWN AND CONVERSION
+
+Display an attractive trial status indicator.
+
+Show:
+
+- Remaining trial days.
+- Trial expiration date.
+- Remaining available AI credits.
+- Upgrade button.
+- Plus and Pro benefits.
+
+Send trial reminders:
+
+- When the trial begins.
+- Three days before expiration.
+- One day before expiration.
+- On the final trial day.
+- When the trial expires.
+
+Suggested trial-start message:
+
+“Welcome to NexaDay! Your 7-day free trial has started. Organize your day, capture your ideas and start bringing them to life.”
+
+Suggested trial-ending message:
+
+“Your NexaDay free trial is ending soon. Upgrade to Plus or Pro to continue managing your tasks, ideas and projects.”
+
+Allow customers to upgrade before the trial expires.
+
+If a customer voluntarily purchases a subscription during an active trial, unlock the purchased plan's additional features immediately.
+
+Preserve the remaining trial duration and begin the purchased billing period when the trial ends.
+
+Clearly disclose this behavior and the next billing date before payment.
+
+Never collect payment without explicit customer authorization.
+
+---
+
+## 13. STRICT APPLICATION LOCK AFTER EXPIRATION
+
+Once the seven-day free trial expires, immediately lock the productivity application.
+
+Expired users must not access:
+
+- Home dashboard.
+- Tasks.
+- Idea Vault.
+- Projects.
+- Goals.
+- Habits.
+- Calendar.
+- Daily planner.
+- Focus Mode.
+- Notes.
+- Journal.
+- Productivity analytics.
+- AI assistant.
+- Premium templates.
+- Ordinary cloud synchronization.
+- Global productivity search.
+
+Whenever an expired user attempts to open NexaDay, automatically redirect them to a dedicated subscription upgrade page.
+
+Prevent ordinary access through:
+
+- Direct URLs.
+- Browser navigation.
+- Previously opened tabs.
+- Cached application routes.
+- Unauthorized API requests.
+- Manipulated client-side subscription state.
+
+Do not introduce a permanent free fallback plan.
+
+Do not provide read-only access to ordinary productivity dashboards.
+
+The upgrade page should display:
+
+- NexaDay branding.
+- Trial expiration notification.
+- Plus subscription.
+- Pro subscription.
+- Monthly and annual pricing toggle.
+- Feature comparison.
+- Actual payment amount.
+- Supported payment methods.
+- Secure checkout button.
+- Customer support.
+- Logout.
+
+Suggested heading:
+
+**Your Free Trial Has Ended**
+
+Suggested description:
+
+“Choose NexaDay Plus or Pro to continue organizing your day, developing your ideas and achieving your goals.”
+
+Apply the same application lock when a paid subscription expires.
+
+Preserve existing customer information.
+
+Restore access immediately after successful server-side payment verification.
+
+Provide separate account-management, billing, support, privacy-related data export and account-deletion routes.
+
+These routes must not provide continued free access to productivity functionality.
+
+Do not claim client-side PWA restrictions are completely tamper-proof.
+
+---
+
+## 14. FINAL SUBSCRIPTION STRUCTURE
+
+Remove every previously proposed fixed Ghanaian cedi subscription price.
+
+USD must be the single internal base currency for all NexaDay subscription plans.
+
+### Tier 1 — Seven-Day Free Trial
+
+Price: USD 0.
+
+Duration: Seven days.
+
+Features:
+
+- Unlimited text tasks within disclosed technical limits.
+- Unlimited text ideas.
+- Notes and journal.
+- Five active projects.
+- Five active goals.
+- Ten active habits.
+- Calendar.
+- Daily planner.
+- Focus timer.
+- Basic productivity analytics.
+- Offline functionality.
+- Cloud synchronization.
+- Cloud backup where operational.
+- Ten total AI credits when the corresponding service is available.
+- Limited premium templates.
+- Ten megabytes of cloud account storage.
+
+No payment is required.
+
+Trial access ends automatically after seven days.
+
+### Tier 2 — NexaDay Plus
+
+**Monthly price: USD 5.**
+
+**Annual price: USD 50.**
+
+Features:
+
+- Unlimited text tasks.
+- Unlimited text ideas.
+- Unlimited text notes and journal entries.
+- Twenty-five active projects.
+- Twenty active goals.
+- Thirty active habits.
+- Complete daily planner.
+- Calendar.
+- Focus timer.
+- Advanced productivity analytics.
+- Offline functionality.
+- Cloud synchronization.
+- Automatic cloud backup where operational.
+- Fifty megabytes of cloud account storage.
+- One hundred monthly AI credits when available.
+- AI daily planning.
+- AI task breakdown.
+- AI idea development.
+- AI project planning.
+- AI study assistance.
+- Basic AI business assistance.
+- Google Calendar integration.
+- Premium productivity templates.
+- Dashboard personalization.
+- Standard customer support.
+
+### Tier 3 — NexaDay Pro
+
+**Monthly price: USD 10.**
+
+**Annual price: USD 100.**
+
+Features:
+
+- All Plus features.
+- One hundred active projects.
+- One hundred active goals.
+- One hundred active habits.
+- One hundred megabytes of cloud account storage.
+- Three hundred monthly AI credits when available.
+- Advanced AI research assistance.
+- Advanced AI business development.
+- Advanced AI brainstorming.
+- Comprehensive AI project roadmaps.
+- Advanced AI productivity coaching.
+- Advanced AI smart search.
+- Advanced productivity reports.
+- Additional premium templates.
+- Priority customer support.
+
+Annual subscriptions provide twelve months of access for the price of ten monthly payments.
+
+All features and allowances must be configurable.
+
+Do not advertise unavailable features as included in an active subscription.
+
+---
+
+## 15. DYNAMIC SUBSCRIPTION MANAGEMENT
+
+Create a centralized database-driven subscription and entitlement engine.
+
+Allow the super administrator to configure:
+
+- Plan names.
+- USD monthly prices.
+- USD annual prices.
+- Subscription features.
+- Project limits.
+- Goal limits.
+- Habit limits.
+- Storage limits.
+- AI credit allocations.
+- Trial duration.
+- Trial limits.
+- Promotional offers.
+- Subscription visibility.
+- Upgrade rules.
+- Downgrade rules.
+- Renewal rules.
+
+Implement plan versioning.
+
+Preserve historical prices and subscription agreements.
+
+Never silently modify an existing customer's contracted USD subscription price.
+
+Store all base prices as integer USD cents.
+
+Initial base prices:
+
+| Subscription | USD cents |
+|---|---:|
+| Free Trial | 0 |
+| Plus Monthly | 500 |
+| Plus Annual | 5000 |
+| Pro Monthly | 1000 |
+| Pro Annual | 10000 |
+
+Do not store separate fixed GHS subscription prices.
+
+GHS amounts are calculated dynamically when a quotation or payment order is created.
+
+Enforce entitlements on the backend.
+
+Do not rely solely on hiding premium features in the frontend.
+
+---
+
+## 16. AUTOMATIC USD-TO-GHS EXCHANGE RATE INTEGRATION
+
+Integrate the free ExchangeRate-API open-access endpoint:
+
+https://open.er-api.com/v6/latest/USD
+
+Use the API to retrieve the latest available USD-to-GHS exchange rate.
+
+Perform exchange rate retrieval exclusively through the backend.
+
+Implement:
+
+- Exchange rate retrieval.
+- API response validation.
+- Currency validation.
+- Exchange rate validation.
+- Cached exchange rates.
+- Exchange rate history.
+- Provider attribution.
+- Last successful update timestamp.
+- Next expected update timestamp.
+- API availability monitoring.
+- Failed refresh tracking.
+- Scheduled refresh jobs.
+
+The selected free exchange rate API updates approximately once every 24 hours.
+
+Do not describe the service as a real-time intraday exchange rate feed.
+
+Display the source and last updated timestamp where appropriate.
+
+Verify the provider's commercial-use terms before launch.
+
+Store exchange rate records in Cloudflare D1.
+
+Do not call the exchange rate API unnecessarily for every website visitor.
+
+Refresh rates according to the provider's published update schedule.
+
+Never hardcode exchange rates.
+
+Never invent exchange rates.
+
+Never generate random exchange rates.
+
+---
+
+## 17. AUTOMATIC CURRENCY CONVERSION
+
+Maintain all subscription and premium-product base prices in USD.
+
+When a customer wants to pay through the Ghanaian Paystack merchant account, automatically convert the amount into GHS.
+
+Use the following calculation:
+
+**Payable GHS = USD Base Price × Latest Approved USD/GHS Exchange Rate**
+
+Then convert the GHS amount into pesewas for Paystack.
+
+**Paystack Amount = Payable GHS × 100**
+
+Use decimal-safe arithmetic.
+
+Apply deterministic rounding to the nearest pesewa.
+
+Calculate the final amount on the backend.
+
+Never trust client-side exchange rates or payment amounts.
+
+Example for testing only:
+
+Assume a hypothetical exchange rate of USD 1 = GHS 12.
+
+- Plus Monthly: USD 5 becomes GHS 60.
+- Plus Annual: USD 50 becomes GHS 600.
+- Pro Monthly: USD 10 becomes GHS 120.
+- Pro Annual: USD 100 becomes GHS 1,200.
+
+These values are illustrative test calculations and must not become production exchange rates or fixed prices.
+
+Whenever the USD/GHS exchange rate changes, the calculated GHS payment amount changes.
+
+The underlying USD subscription price remains unchanged.
+
+---
+
+## 18. PRICING DISPLAY AND REGULATORY REQUIREMENTS
+
+USD is the only internal base pricing currency.
+
+Do not introduce separate regional fixed subscription prices.
+
+Provide configurable customer-facing currency presentation.
+
+Display USD pricing in international markets where permitted.
+
+For Ghana-facing pricing pages, checkout pages and receipts, display dynamically calculated GHS amounts in accordance with applicable Bank of Ghana foreign-currency pricing requirements.
+
+Do not enable unauthorized foreign-currency pricing or advertising in Ghana.
+
+Obtain appropriate regulatory or legal review before enabling alternative customer-facing currency presentation.
+
+Clearly disclose the actual payment currency before checkout.
+
+Do not silently charge the customer in a different currency from the one shown during payment confirmation.
+
+The public pricing page should obtain approved display amounts from the backend.
+
+Do not calculate authoritative prices using frontend-only logic.
+
+---
+
+## 19. SECURE CHECKOUT AND EXCHANGE RATE LOCKING
+
+Implement the following checkout workflow:
+
+1. Customer selects Plus or Pro.
+2. Customer selects monthly or annual billing.
+3. Backend retrieves the official USD base price.
+4. Backend retrieves the latest valid USD/GHS exchange rate.
+5. Backend applies any verified coupon.
+6. Backend calculates the payable GHS amount.
+7. Customer reviews the final amount.
+8. Backend creates a unique payment quotation.
+9. Customer confirms the payment.
+10. Backend creates a unique payment order.
+11. Backend initializes Paystack checkout in GHS.
+12. Customer completes payment.
+13. Backend verifies the transaction.
+14. Subscription is activated.
+15. Customer receives a receipt.
+
+Lock the quoted exchange rate and payable amount for a configurable period.
+
+Initial quotation validity: 15 minutes.
+
+If an uninitialized quotation expires, calculate a new amount and require customer confirmation.
+
+Once a Paystack transaction has been initialized, preserve its original expected amount.
+
+Do not change an initialized transaction because the exchange rate subsequently changes.
+
+Prevent duplicate orders and duplicate subscription activation.
+
+Use idempotency identifiers for checkout retries.
+
+Store the exact exchange rate applied to each transaction.
+
+---
+
+## 20. EXCHANGE RATE API FAILURE HANDLING
+
+If the exchange rate provider becomes unavailable:
+
+- Attempt appropriate retry behavior.
+- Use the most recent successful exchange rate only within the approved freshness period.
+- Clearly disclose when a cached rate is being used.
+- Notify the administrator.
+- Record the failure.
+- Temporarily disable new checkout initialization if no acceptable exchange rate is available.
+
+Initial maximum exchange rate age: 48 hours.
+
+Make this configurable.
+
+Allow an authorized super administrator to enter an independently verified emergency exchange rate.
+
+Manual overrides must include:
+
+- Exchange rate.
+- Source.
+- Reason.
+- Administrator identity.
+- Creation timestamp.
+- Expiration timestamp.
+
+Record all overrides in the audit logs.
+
+Do not allow expired overrides to be used.
+
+Never fabricate a fallback exchange rate.
+
+---
+
+## 21. PAYSTACK PAYMENT INTEGRATION
+
+Implement real Paystack payment processing.
+
+Support payment channels available to the approved Ghanaian merchant account, including:
+
+- MTN Mobile Money.
+- Telecel Cash.
+- ATMoney.
+- Eligible Visa cards.
+- Eligible Mastercard cards.
+- Other supported channels.
+
+Process payment amounts in GHS.
+
+Do not require the merchant account to support direct USD settlement for the initial GHS-conversion architecture.
+
+Implement:
+
+- Server-side checkout initialization.
+- Server-generated payment references.
+- Subscription validation.
+- Currency conversion.
+- Coupon validation.
+- Payment verification.
+- Secure webhook processing.
+- Subscription activation.
+- Payment receipts.
+- Payment history.
+- Renewal.
+- Cancellation.
+- Failed payment handling.
+- Legitimate paid-transaction refunds.
+- Chargeback handling.
+- Transaction reconciliation.
+
+Never activate subscriptions based solely on frontend payment callbacks.
+
+Verify:
+
+- Payment reference.
+- Successful payment status.
+- Expected GHS amount.
+- Currency.
+- Associated payment order.
+- Customer ownership.
+- Payment environment.
+
+Validate Paystack webhook signatures against the raw request body using the provider's current documented mechanism.
+
+Implement idempotency and replay protection.
+
+Prevent repeated webhooks from granting duplicate subscriptions or credits.
+
+Persist verified payment events and process them reliably.
+
+Never store card numbers, CVVs or Mobile Money PINs.
+
+Never expose Paystack secret keys.
+
+Keep test and live credentials completely separate.
+
+Use Paystack test mode until the payment integration has been verified.
+
+---
+
+## 22. SUBSCRIPTION RENEWALS
+
+Recalculate the GHS payment amount using the applicable exchange rate whenever a customer renews a subscription.
+
+The agreed USD base price must remain unchanged unless the customer explicitly agrees to a new price.
+
+Mobile Money renewals must initially be manual.
+
+Because exchange rates fluctuate, card renewals must also initially be manual.
+
+Only enable automatic card renewal when:
+
+- The provider supports the necessary variable-amount recurring billing.
+- The customer has explicitly authorized recurring charges.
+- The exchange rate mechanism is clearly disclosed.
+- Applicable advance notification requirements are satisfied.
+- The billing implementation has been tested.
+
+Do not create fixed GHS recurring-payment plans that conflict with USD-based pricing.
+
+Send renewal reminders:
+
+- Seven days before expiration.
+- Three days before expiration.
+- One day before expiration.
+- On expiration.
+
+Never automatically charge a customer when their free trial expires.
+
+---
+
+## 23. SUBSCRIPTION LIFECYCLE
+
+Implement the following access states:
+
+- Trial Active.
+- Trial Expired.
+- Payment Pending.
+- Active Subscription.
+- Cancellation Scheduled.
+- Past Due.
+- Expired.
+- Suspended.
+- Refunded where applicable to paid transactions.
+
+Support:
+
+- Monthly subscriptions.
+- Annual subscriptions.
+- Manual renewals.
+- Approved automatic renewal in future.
+- Upgrades.
+- Downgrades.
+- Cancellation.
+- Failed payments.
+- Subscription expiration.
+- Paid-transaction refunds.
+- Chargebacks.
+- Administrative adjustments.
+
+For ordinary subscription cancellation, preserve paid access until the current subscription period expires.
+
+Schedule ordinary downgrades at the end of the current paid period.
+
+Use transparent upgrade pricing.
+
+Do not invent credits for unused subscription time.
+
+For expired subscriptions:
+
+- Lock all ordinary productivity modules.
+- Stop premium AI operations.
+- Stop ordinary synchronization.
+- Redirect the customer to the subscription upgrade or renewal page.
+- Preserve previously created records.
+- Allow billing, support, privacy requests and account deletion.
+- Restore access after verified renewal.
+
+Do not delete customer data solely because of subscription expiration.
+
+Implement a separately disclosed and legally reviewed retention policy.
+
+---
+
+## 24. CUSTOMER BILLING DASHBOARD
+
+Create a comprehensive billing dashboard displaying:
+
+- Current subscription plan.
+- Trial status.
+- Trial expiration date.
+- Subscription status.
+- Subscription start date.
+- Subscription expiration date.
+- Billing interval.
+- USD base price.
+- Actual GHS payment amount.
+- Applied exchange rate.
+- Next renewal date.
+- Estimated renewal amount when a current quotation is available.
+- Payment history.
+- Payment methods.
+- Downloadable receipts.
+- AI credit balance.
+- Cloud storage consumption.
+- Available upgrades.
+- Available downgrades.
+
+Present customer-facing currency information in accordance with applicable regional requirements.
+
+Allow customers to:
+
+- Renew subscriptions.
+- Upgrade.
+- Schedule a downgrade.
+- Cancel renewal.
+- Download receipts.
+- Manage billing preferences.
+- Purchase available premium products.
+
+The billing dashboard must remain accessible after productivity access expires.
+
+Require appropriate confirmations before financially consequential actions.
+
+---
+
+## 25. PERSONAL PRODUCTIVITY DASHBOARD
+
+Create a professional, customizable home dashboard.
+
+Display:
+
+- Personalized greeting.
+- Current date.
+- Today's Top 3 Priorities.
+- Today's schedule.
+- Today's tasks.
+- Completed tasks.
+- Pending tasks.
+- Overdue tasks.
+- Daily completion percentage.
+- Upcoming deadlines.
+- Active projects.
+- Active goals.
+- Habit progress.
+- Focus time.
+- Recent ideas.
+- Pinned ideas.
+- Intelligent recommendations.
+- Quick idea capture.
+- Trial or subscription status.
+
+Allow users to complete tasks directly from the dashboard.
+
+Allow dashboard widgets to be rearranged or hidden.
+
+All statistics must come from actual user records.
+
+Display helpful empty states when no information exists.
+
+---
+
+## 26. ADVANCED TASK MANAGEMENT
+
+Implement a comprehensive task management system.
+
+Each task must support:
+
+- Unique identifier.
+- Title.
+- Description.
+- Category.
+- Tags.
+- Priority.
+- Status.
+- Start date.
+- Due date.
+- Scheduled time.
+- Estimated duration.
+- Actual duration.
+- Subtasks.
+- Dependencies.
+- Notes.
+- Linked idea.
+- Linked project.
+- Linked goal.
+- Recurrence settings.
+- Reminder settings.
+- Creation timestamp.
+- Modification timestamp.
+- Completion timestamp.
+
+Priority levels:
+
+- Critical.
+- High.
+- Medium.
+- Low.
+
+Task statuses:
+
+- Pending.
+- In Progress.
+- Completed.
+- Postponed.
+- Cancelled.
+- Archived.
+
+Allow users to:
+
+- Create.
+- Edit.
+- Delete.
+- Duplicate.
+- Complete.
+- Reopen.
+- Archive.
+- Reschedule.
+- Search.
+- Sort.
+- Filter tasks.
+
+Provide list, Kanban and calendar views.
+
+Support daily, weekly, monthly, selected-weekday and custom recurring tasks.
+
+Prevent duplicate recurring task occurrences.
+
+Maintain task completion and postponement history.
+
+Provide undo functionality where practical.
+
+---
+
+## 27. NEXADAY IDEA VAULT
+
+The Idea Vault must be NexaDay's signature feature.
+
+Its purpose is to help users capture spontaneous ideas immediately, without interrupting whatever they are currently doing.
+
+A user might be working, studying, walking, travelling or having a conversation when a new idea comes to mind.
+
+They should be able to open NexaDay, write down the idea within a few seconds and return to their previous activity.
+
+### Instant idea capture
+
+Provide:
+
+- Prominent Capture Idea button.
+- Dedicated mobile Ideas tab.
+- Floating quick-capture action.
+- Application shortcut where supported.
+- Main idea text field.
+- Optional title.
+- Optional category.
+- Automatic local title generation.
+- Automatic date and time recording.
+- Automatic draft saving.
+- Offline idea capture.
+- Voice-to-text where supported.
+
+Only the main idea text should be required.
+
+Do not force users to complete unnecessary forms before saving an idea.
+
+Prevent accidental loss of drafts.
+
+### Detailed idea development
+
+Allow users to return later and add:
+
+- Title.
+- Description.
+- Problem identified.
+- Proposed solution.
+- Target audience.
+- Inspiration source.
+- Category.
+- Tags.
+- Priority.
+- Importance.
+- Feasibility.
+- Potential impact.
+- Estimated implementation cost.
+- Potential revenue.
+- Required resources.
+- Challenges.
+- Research notes.
+- Reference links.
+- Implementation steps.
+- Related ideas.
+- Linked tasks.
+- Linked projects.
+- Linked goals.
+- Favorites.
+- Pinned status.
+- Development history.
+
+Provide customizable categories, including:
+
+- Business.
+- Software and SaaS.
+- AI and Automation.
+- Academic Research.
+- Electrical Engineering.
+- Energy and Renewable Energy.
+- Agriculture.
+- Education.
+- Career.
+- Content Creation.
+- Personal Development.
+- Community Development.
+- Other.
+
+### Idea development pipeline
+
+Implement the following stages:
+
+Captured → Under Consideration → Researching → Validating → Planning → In Development → Implemented → Archived.
+
+Allow users to create custom stages.
+
+Provide:
+
+- Idea inbox.
+- List view.
+- Kanban board.
+- Timeline view.
+- Favorites.
+- Pinned ideas.
+- Search.
+- Tag filtering.
+- Category filtering.
+- Related-idea linking.
+- Duplicate-idea suggestions.
+- Weekly idea review.
+
+### Idea evaluation
+
+Allow users to assess and compare ideas according to:
+
+- Feasibility.
+- Uniqueness.
+- Potential impact.
+- Importance.
+- Estimated cost.
+- Required resources.
+- Potential revenue.
+- Personal interest.
+
+Clearly distinguish subjective evaluations from verified external research.
+
+### Idea conversion
+
+Allow users to convert an idea into:
+
+- Task.
+- Project.
+- Goal.
+- Research activity.
+- Calendar event.
+
+Preserve the original idea.
+
+Maintain links between related records.
+
+Require user approval before applying AI-generated plans.
+
+---
+
+## 28. SMART DAILY PLANNER
+
+Implement:
+
+- Morning planning.
+- Daily timeline.
+- Time blocking.
+- Priority scheduling.
+- Unscheduled task inbox.
+- Available working hours.
+- Estimated task duration.
+- Schedule conflict detection.
+- Break scheduling.
+- Rest-day planning.
+- Daily review.
+- Tomorrow planning.
+
+Allow users to move unfinished tasks to another day.
+
+Identify overloaded schedules.
+
+Use local algorithms to recommend realistic workloads.
+
+Never silently overwrite existing schedules.
+
+---
+
+## 29. CALENDAR AND SCHEDULING
+
+Implement:
+
+- Daily calendar.
+- Weekly calendar.
+- Monthly calendar.
+- Agenda view.
+- Scheduled tasks.
+- Personal events.
+- Recurring events.
+- Project deadlines.
+- Goal deadlines.
+- Habit schedules.
+- Calendar reminders.
+
+Allow users to create and edit activities directly from calendar dates.
+
+Use customer timezones correctly.
+
+Handle relevant daylight-saving changes.
+
+Provide ICS calendar export.
+
+### Google Calendar integration
+
+For eligible subscribers, implement optional Google Calendar integration.
+
+Support:
+
+- Connecting Google Calendar.
+- Selecting calendars.
+- Importing authorized events.
+- Exporting approved NexaDay activities.
+- Detecting schedule conflicts.
+- Synchronization status.
+- Disconnecting calendars.
+
+Use minimal OAuth scopes.
+
+Store refresh tokens securely on the backend.
+
+Prevent duplicate external events.
+
+Do not modify or delete external calendar events without authorization.
+
+Complete applicable Google verification before enabling the integration publicly.
+
+Provide ICS export as a fallback.
+
+---
+
+## 30. PROJECT MANAGEMENT
+
+Allow users to manage personal, academic, professional and business projects.
+
+Each project should support:
+
+- Project name.
+- Description.
+- Objectives.
+- Start date.
+- Deadline.
+- Priority.
+- Status.
+- Milestones.
+- Deliverables.
+- Dependencies.
+- Linked ideas.
+- Linked tasks.
+- Linked goals.
+- Resources.
+- Notes.
+- Reference links.
+- Progress history.
+
+Provide:
+
+- Project dashboards.
+- Kanban boards.
+- Milestone tracking.
+- Project timelines.
+- Progress indicators.
+- Actual task completion statistics.
+
+Calculate project progress using real records.
+
+Allow ideas to be converted directly into projects.
+
+---
+
+## 31. GOAL MANAGEMENT
+
+Support:
+
+- Daily goals.
+- Weekly goals.
+- Monthly goals.
+- Quarterly goals.
+- Annual goals.
+- Custom-duration goals.
+
+Each goal should support:
+
+- Title.
+- Description.
+- Category.
+- Target date.
+- Milestones.
+- Numeric targets.
+- Progress records.
+- Linked tasks.
+- Linked projects.
+- Completion status.
+
+Calculate actual goal achievement.
+
+Do not invent completion percentages.
+
+---
+
+## 32. HABIT TRACKING
+
+Implement:
+
+- Habit creation.
+- Custom schedules.
+- Scheduled weekdays.
+- Daily completion.
+- Weekly frequency.
+- Current streaks.
+- Longest streaks.
+- Habit calendars.
+- Completion history.
+- Habit reminders.
+- Consistency charts.
+- Habit pausing.
+- Habit archiving.
+
+Calculate streaks accurately according to the user's configured habit schedule.
+
+Do not count future dates as missed habits.
+
+---
+
+## 33. FOCUS MODE AND TIME TRACKING
+
+Implement a comprehensive focus timer.
+
+Default Pomodoro settings:
+
+- Focus session: 25 minutes.
+- Short break: 5 minutes.
+- Long break: 15 minutes.
+
+Allow users to customize durations.
+
+Implement:
+
+- Start.
+- Pause.
+- Resume.
+- Stop.
+- Reset.
+- Session history.
+- Task-linked sessions.
+- Project-linked sessions.
+- Daily focus statistics.
+- Weekly focus statistics.
+- Time spent by category.
+- Optional free local focus sounds.
+
+Persist timestamps so active timers can recover after browser suspension or application reopening.
+
+Do not rely exclusively on JavaScript intervals.
+
+Do not fabricate focus time.
+
+Explain browser limitations affecting background notifications.
+
+---
+
+## 34. NOTES AND PERSONAL JOURNAL
+
+Create a comprehensive private note-taking system.
+
+Provide a rich-text editor supporting:
+
+- Headings.
+- Bold.
+- Italics.
+- Underlining.
+- Bullet points.
+- Numbered lists.
+- Checklists.
+- Links.
+- Code blocks.
+- Categories.
+- Tags.
+- Pinned notes.
+- Favorites.
+- Automatic draft saving.
+- Search.
+- Offline editing.
+
+Allow notes to be linked to ideas, projects, tasks and goals.
+
+Implement a private daily journal supporting:
+
+- Daily experiences.
+- Achievements.
+- Challenges.
+- Lessons learned.
+- Personal reflections.
+- Optional mood tracking.
+- Morning reflections.
+- Evening reflections.
+
+Support searchable journal history and date filtering.
+
+Sanitize rich-text content.
+
+Never automatically transmit private journal records to external AI services.
+
+---
+
+## 35. NEXADAY AI ARCHITECTURE
+
+Create a centralized intelligent productivity assistant called NexaDay AI.
+
+Do not simply add a generic chatbot.
+
+Integrate intelligent assistance throughout relevant productivity modules.
+
+Implement three operating modes.
+
+### Mode A — Offline intelligent assistance
+
+Use deterministic local algorithms.
+
+Support:
+
+- Task prioritization.
+- Deadline detection.
+- Schedule optimization.
+- Workload estimation.
+- Conflict detection.
+- Productivity summaries.
+- Habit consistency analysis.
+- Project progress recommendations.
+- Goal reminders.
+- Unreviewed idea detection.
+- Template-based task breakdown.
+
+This mode must not require an API.
+
+Do not consume generative AI credits for local rule-based recommendations.
+
+Clearly identify rule-based assistance.
+
+### Mode B — Free Gemini API
+
+Integrate a currently supported, cost-efficient Gemini Flash or Flash-Lite model offering an appropriate free API allowance.
+
+Do not hardcode deprecated model identifiers.
+
+All Gemini API calls must originate from the backend.
+
+Never expose the Gemini API key in frontend code.
+
+Use unpaid Gemini services only within applicable provider terms.
+
+Restrict free Gemini requests to controlled generic, non-personal, non-sensitive and non-confidential inputs.
+
+Suitable operations include:
+
+- Generic productivity advice.
+- Generic planning frameworks.
+- Generic study techniques.
+- Generic business validation templates.
+- Generic brainstorming exercises.
+- Public educational explanations.
+
+Do not transmit:
+
+- Private customer ideas.
+- Confidential business plans.
+- Private research.
+- Personal schedules.
+- Customer identities.
+- Private notes.
+- Journal entries.
+- Sensitive customer information.
+
+Prefer predefined prompts and controlled generic inputs.
+
+Do not assume consent overrides provider restrictions.
+
+Where an input cannot safely satisfy unpaid-service requirements, block external transmission and use a local alternative.
+
+Disable unrestricted private chat in unpaid API mode.
+
+If free quotas are exhausted, display a genuine availability message.
+
+Never silently switch to a paid API.
+
+### Mode C — Future funded contextual AI
+
+Build a modular architecture for advanced contextual AI.
+
+Keep this mode disabled until:
+
+- The owner approves billing.
+- Appropriate provider privacy terms are reviewed.
+- Consent controls are implemented.
+- Spending limits are configured.
+- Data protection requirements are addressed.
+- Security tests pass.
+
+Once appropriately enabled, allow the AI to analyze selected authorized customer records.
+
+Use a provider adapter so additional AI providers can be integrated in future.
+
+---
+
+## 36. AI PRODUCTIVITY ASSISTANTS
+
+Implement the following intelligent assistants according to their permitted operating modes.
+
+### AI Daily Planner
+
+Generate realistic schedules based on:
+
+- Priorities.
+- Deadlines.
+- Working hours.
+- Available time.
+- Existing events.
+- Estimated task duration.
+- Breaks.
+
+Detect scheduling conflicts.
+
+Require customer approval before applying a schedule.
+
+### AI Task Assistant
+
+Break complex tasks into smaller actionable steps.
+
+Suggest priorities, dependencies and estimated durations.
+
+Never automatically mark tasks as completed.
+
+### AI Idea Developer
+
+Develop ideas into structured concepts containing:
+
+- Problem statement.
+- Proposed solution.
+- Target audience.
+- Potential benefits.
+- Challenges.
+- Required resources.
+- Validation questions.
+- Implementation steps.
+
+Preserve the original idea.
+
+Keep generated suggestions separate until approved.
+
+Private idea processing must remain disabled on unpaid AI services.
+
+### AI Business Assistant
+
+Support:
+
+- Business model development.
+- Customer segmentation.
+- Value propositions.
+- Revenue model suggestions.
+- Market validation frameworks.
+- Competitor research questions.
+- Technical requirements.
+- Business implementation planning.
+
+Never fabricate competitor information, market statistics or guaranteed revenues.
+
+Clearly distinguish assumptions from verified information.
+
+### AI Research Assistant
+
+Support:
+
+- Research topic development.
+- Research questions.
+- Research objectives.
+- Hypotheses.
+- Literature review planning.
+- Research methodologies.
+- Dissertation planning.
+- Academic project management.
+
+Never fabricate academic citations, papers, authors, DOIs or scientific results.
+
+Verified external research must require an appropriately configured retrieval service.
+
+### AI Project Manager
+
+Generate:
+
+- Project objectives.
+- Milestones.
+- Deliverables.
+- Tasks.
+- Dependencies.
+- Estimated durations.
+- Implementation roadmaps.
+
+Allow customers to review and approve proposed records.
+
+Create approved project records atomically.
+
+### AI Study Assistant
+
+Generate study plans, examination preparation schedules and learning roadmaps.
+
+### AI Goal Planner
+
+Break long-term goals into measurable milestones and daily activities.
+
+### AI Habit Assistant
+
+Suggest achievable habit schedules and consistency improvements.
+
+### AI Productivity Coach
+
+Use actual productivity metrics to suggest improvements.
+
+Do not provide unsupported medical or psychological diagnoses.
+
+### AI Weekly and Monthly Review
+
+Summarize:
+
+- Completed activities.
+- Unfinished tasks.
+- Project progress.
+- Goal achievement.
+- Focus time.
+- Habit consistency.
+- Ideas captured.
+- Ideas developed.
+- Recommendations.
+
+Use local calculations when external private-data processing is unavailable.
+
+### AI Smart Search
+
+Implement local full-text search across user-owned records.
+
+Enable advanced semantic AI search only when a suitable funded and privacy-conscious implementation is available.
+
+### AI Voice Capture
+
+Use supported browser speech recognition where available.
+
+Allow customers to convert recognized text into an idea, task or note.
+
+Require confirmation before saving.
+
+Explain when speech processing requires internet access or external processing.
+
+Always provide text input as a fallback.
+
+---
+
+## 37. NEXADAY AI CHAT INTERFACE
+
+Create a professional AI chat interface.
+
+Include:
+
+- New conversation.
+- Conversation history.
+- Delete conversation.
+- Suggested prompts.
+- Streaming responses where supported.
+- Stop generation.
+- Copy response.
+- Regenerate response.
+- AI credit balance.
+- Operation cost disclosure.
+- Service availability.
+- Usage limit messages.
+- Structured response cards.
+
+Allow approved responses to become:
+
+- Tasks.
+- Projects.
+- Goals.
+- Notes.
+- Ideas.
+- Calendar events.
+
+Treat AI output as untrusted information.
+
+Validate structured model responses.
+
+Protect against prompt injection.
+
+Never allow model-generated instructions to directly execute database operations.
+
+Require customer approval before creating or modifying records.
+
+Never generate fake AI responses.
+
+Disable unrestricted private chat when the configured provider does not permit it.
+
+---
+
+## 38. AI CREDIT MANAGEMENT SYSTEM
+
+Implement a secure centralized AI credit ledger.
+
+Initial proposed allocations:
+
+- Free Trial: 10 total credits.
+- Plus: 100 monthly credits.
+- Pro: 300 monthly credits.
+
+Only enable credit allocations when corresponding AI services can be reliably delivered.
+
+Proposed operation costs:
+
+| AI operation | Credits |
+|---|---:|
+| Basic AI chat | 1 |
+| Task breakdown | 1 |
+| Daily schedule | 1 |
+| Idea development | 2 |
+| Weekly review | 2 |
+| Project roadmap | 3 |
+| Advanced research assistance | 5 |
+| Comprehensive business analysis | 5 |
+
+Make allocations and costs configurable.
+
+Store:
+
+- Credit allocation.
+- Credit balance.
+- Credit reservation.
+- Credit consumption.
+- Credit refund.
+- Credit expiration.
+- Operation identifier.
+- Payment reference.
+- Token usage.
+- Estimated provider cost.
+- Timestamp.
+
+Reserve credits atomically before external AI requests.
+
+Finalize consumption after eligible successful completion.
+
+Release reserved credits when eligible operations fail.
+
+Prevent negative credit balances and double spending.
+
+Make retries idempotent.
+
+Separate promotional, subscription and purchased credits.
+
+Annual subscribers must receive monthly credit allocations, not twelve months of credits upfront.
+
+Unused subscription credits expire at the end of the disclosed allocation period.
+
+Local rule-based operations must not consume generative AI credits.
+
+---
+
+## 39. AI COST AND QUOTA MANAGEMENT
+
+Implement:
+
+- Per-user request limits.
+- Per-minute request limits.
+- Daily request limits.
+- Provider-wide quotas.
+- Input token limits.
+- Output token limits.
+- Concurrent request limits.
+- Request timeouts.
+- Model selection.
+- Token usage monitoring.
+- Estimated request costs.
+- Daily spending limits.
+- Monthly spending limits.
+- Global AI shutdown switch.
+
+Keep billable AI spending disabled by default.
+
+Do not bypass provider restrictions using multiple accounts or API keys.
+
+Stop accepting new AI requests when quotas are exhausted.
+
+Avoid unnecessary external calls.
+
+Cache safe generic responses where permitted.
+
+Never share cached private responses across customer accounts.
+
+Do not sell AI credits that cannot reliably be fulfilled.
+
+---
+
+## 40. ADDITIONAL MONETIZATION
+
+Prepare the following additional revenue streams:
+
+- AI credit top-ups.
+- Premium productivity templates.
+- Research and dissertation templates.
+- Business planning templates.
+- Student subscription offers.
+- Additional storage packages.
+- Team subscriptions.
+- Institutional subscriptions.
+- Corporate subscriptions.
+
+All additional products must use USD as their internal base currency.
+
+Automatically convert prices to GHS for payments through the same exchange rate and payment quotation engine.
+
+Do not introduce separately fixed GHS prices.
+
+Allow the super administrator to configure:
+
+- Product names.
+- USD prices.
+- Product descriptions.
+- Eligibility.
+- Included resources.
+- Product validity.
+- Availability.
+- Promotional discounts.
+
+Suggested AI credit package quantities:
+
+- 50 credits.
+- 100 credits.
+- 300 credits.
+- 500 credits.
+
+Do not activate credit sales until USD prices, delivery capacity and actual operating costs have been approved.
+
+Keep unimplemented team, corporate and institutional features disabled until genuinely available.
+
+---
+
+## 41. PRODUCTIVITY ANALYTICS
+
+Create a comprehensive Insights dashboard.
+
+Calculate:
+
+- Daily task completion.
+- Weekly task completion.
+- Monthly task completion.
+- Tasks completed by category.
+- Tasks completed by priority.
+- Overdue trends.
+- Postponement frequency.
+- Focus hours.
+- Habit consistency.
+- Goal achievement.
+- Project progress.
+- Ideas captured.
+- Ideas developed.
+- Ideas implemented.
+- Estimated versus actual task duration.
+- Most productive days.
+- Most productive working periods.
+
+Provide:
+
+- Line charts.
+- Bar charts.
+- Donut charts.
+- Calendar heatmaps.
+- Progress charts.
+- Activity comparisons.
+
+Support date-range and category filters.
+
+Generate weekly and monthly reports from actual user records.
+
+Handle empty datasets and division by zero appropriately.
+
+Document metric calculations.
+
+Do not fabricate statistics.
+
+Do not present a productivity score as an objective measure of personal worth.
+
+---
+
+## 42. OFFLINE-FIRST ARCHITECTURE
+
+Use IndexedDB with Dexie.js as the local working database.
+
+During authorized trial or subscription access, users must be able to:
+
+- Create tasks offline.
+- Capture ideas offline.
+- Edit notes offline.
+- Manage projects offline.
+- Manage goals offline.
+- Track habits offline.
+- Manage schedules offline.
+- Use the focus timer offline.
+- View stored analytics offline.
+
+Implement server-signed, short-lived offline entitlements containing:
+
+- Account identity.
+- Subscription plan.
+- Permissions.
+- Issue timestamp.
+- Expiration timestamp.
+
+Initial maximum offline authorization duration: seven days.
+
+Offline authorization must never extend beyond the actual trial or subscription expiration date.
+
+When authorization expires, lock the productivity workspace.
+
+Require online verification when necessary to renew access.
+
+Preserve all unsynchronized records.
+
+Do not erase local data because an entitlement expires.
+
+Acknowledge that browser-based offline subscription restrictions cannot be made completely tamper-proof.
+
+Server-side authorization remains authoritative for cloud services, synchronization, payments and AI.
+
+---
+
+## 43. CLOUD SYNCHRONIZATION
+
+Implement secure synchronization between IndexedDB and Cloudflare D1.
+
+Support:
+
+- Local change tracking.
+- Offline mutation queues.
+- Unique mutation identifiers.
+- Server record revisions.
+- Incremental synchronization.
+- Batched synchronization.
+- Retry handling.
+- Conflict detection.
+- Conflict resolution.
+- Deletion tombstones.
+- Manual synchronization.
+- Last synchronization timestamp.
+- Synchronization status.
+
+Never silently overwrite important conflicting edits.
+
+Provide conflict-resolution interfaces where appropriate.
+
+Separate local databases by authenticated account.
+
+Prevent cross-account local data exposure.
+
+Implement safe logout and account-switching behavior.
+
+Warn users before removing unsynchronized local records.
+
+Avoid excessive polling.
+
+Stop ordinary synchronization after subscription expiration.
+
+Preserve pending offline changes for restoration after renewal or authorized data export.
+
+---
+
+## 44. BACKUP, RESTORE AND DATA PORTABILITY
+
+Implement:
+
+- Manual backups.
+- Automatic backups where operational.
+- Backup history.
+- Full JSON export.
+- CSV task export.
+- CSV idea export.
+- Analytics export.
+- Notes export.
+- Calendar export.
+- Full personal data export.
+- Backup validation.
+- Versioned backup formats.
+- Backup restoration.
+- Duplicate handling.
+- Encrypted downloadable backups.
+
+Use established browser cryptography APIs for encrypted backup files.
+
+Validate imported information before modifying records.
+
+Use atomic operations to prevent partial restoration.
+
+Support merging and replacing records with confirmation.
+
+Keep backup frequency and retention configurable.
+
+Do not treat cloud synchronization alone as a sufficient backup strategy.
+
+Do not advertise independent disaster recovery until an appropriate backup mechanism has been implemented and tested.
+
+Request persistent browser storage where supported.
+
+Explain that browser-managed storage can be cleared by users or operating systems.
+
+Provide privacy-related data export independently of ordinary productivity access.
+
+---
+
+## 45. NOTIFICATIONS AND REMINDERS
+
+Create a comprehensive notification center.
+
+Support:
+
+- Task reminders.
+- Deadline reminders.
+- Habit reminders.
+- Project deadlines.
+- Goal deadlines.
+- Focus completion alerts.
+- Morning planning.
+- Evening reviews.
+- Weekly reviews.
+- Idea reviews.
+- Trial reminders.
+- Trial expiration.
+- Subscription renewals.
+- Payment confirmations.
+- Failed payment alerts.
+- Refund updates.
+- Low AI credit alerts.
+- Security notifications.
+- Administrative announcements.
+
+Use in-app notifications and supported Web Push functionality.
+
+Implement appropriate scheduled backend jobs.
+
+Respect customer timezones and notification preferences.
+
+Prevent duplicate notifications.
+
+Avoid exposing sensitive content on lock-screen notification previews by default.
+
+Do not guarantee exact background delivery on every device.
+
+---
+
+## 46. TRANSACTIONAL EMAIL SYSTEM
+
+Create a modular transactional email provider adapter.
+
+Support:
+
+- Welcome emails.
+- Free trial activation emails.
+- Trial-ending reminders.
+- Trial expiration notifications.
+- Subscription confirmations.
+- Renewal reminders.
+- Payment receipts.
+- Security alerts.
+- Support responses.
+
+Use an approved free email allowance where available.
+
+Do not automatically activate paid email services.
+
+Do not assume a free hosting subdomain is sufficient for verified email sending.
+
+Keep production email disabled until sender verification and applicable domain authentication are configured.
+
+Use in-app notifications as a fallback.
+
+Never fabricate email delivery status.
+
+---
+
+## 47. REFERRAL AND PROMOTIONAL SYSTEM
+
+Implement a configurable referral system.
+
+Provide:
+
+- Unique referral codes.
+- Shareable referral links.
+- Referral dashboard.
+- Conversion tracking.
+- Reward history.
+
+Proposed referral rewards:
+
+- Referrer receives 20 AI credits after an eligible verified paid subscription.
+- Referred customer receives 10% off the first eligible subscription payment.
+
+Keep promotional rewards disabled until approved and funded.
+
+Do not reward users merely for registering a free trial.
+
+Apply fraud and refund review periods where appropriate.
+
+Prevent:
+
+- Self-referrals.
+- Duplicate rewards.
+- Referral abuse.
+- Rewards from invalid or reversed payments.
+
+Implement future affiliate commission tracking.
+
+Keep financial affiliate payouts disabled until operational and compliance requirements are satisfied.
+
+---
+
+## 48. COUPONS AND DISCOUNTS
+
+Implement:
+
+- Percentage discounts.
+- Fixed USD discounts.
+- Student offers.
+- Launch promotions.
+- First-payment discounts.
+- Limited-time offers.
+- Expiration dates.
+- Maximum redemptions.
+- Per-user limits.
+- Plan restrictions.
+- Product restrictions.
+- Minimum purchase requirements.
+
+Apply verified discounts to the USD base amount before currency conversion.
+
+Validate all coupons on the backend.
+
+Prevent concurrent redemption beyond permitted limits.
+
+Record coupon usage against actual payment orders.
+
+Allow administrators to create, edit, pause and disable promotions.
+
+Provide actual coupon performance analytics.
+
+---
+
+## 49. PRODUCTIVITY TEMPLATE MARKETPLACE
+
+Create an owner-managed template marketplace.
+
+Template categories:
+
+- Daily productivity.
+- Student planning.
+- Examination preparation.
+- Academic research.
+- Dissertation planning.
+- Business planning.
+- Startup development.
+- Software development.
+- Job applications.
+- Career development.
+- Content creation.
+- Goal setting.
+- Habit development.
+- Personal finance organization.
+
+Support:
+
+- Subscription-included templates.
+- One-time purchase templates.
+- Template previews.
+- Categories.
+- Search.
+- Purchase history.
+- Saved templates.
+
+Allow customers to apply templates to their own records with approval.
+
+Create actual tasks, projects or goals when a template is applied.
+
+Price paid templates in USD.
+
+Use automatic GHS conversion at checkout.
+
+Only administrators should publish commercial templates initially.
+
+Do not introduce third-party seller settlement functionality until appropriate operational requirements have been addressed.
+
+---
+
+## 50. PRIVATE SUPER ADMIN DASHBOARD
+
+Create a comprehensive private administrative application.
+
+Use a separate route such as:
+
+/management
+
+Do not display administrative login links on the public website.
+
+Protect the dashboard using genuine server-side authentication, authorization and multifactor authentication.
+
+Do not rely on a hidden route as a security mechanism.
+
+Provision the first super administrator through a secure server-side setup process.
+
+Never allow public administrator registration.
+
+### Business overview
+
+Display actual:
+
+- Total registered users.
+- Active free trials.
+- Expired free trials.
+- Trial-to-paid conversions.
+- Plus subscribers.
+- Pro subscribers.
+- Active subscriptions.
+- Expired subscriptions.
+- Cancelled subscriptions.
+- New subscribers.
+- Monthly recurring revenue.
+- Annualized recurring revenue.
+- Gross collected revenue.
+- Payment fees.
+- Paid-transaction refunds.
+- Net collected revenue.
+- AI costs.
+- Infrastructure costs.
+- Estimated gross margin.
+- Customer retention.
+- Subscription churn.
+- Daily active users.
+- Monthly active users.
+
+Separate USD subscription reporting from actual GHS payment collections.
+
+Do not treat free trial registrations as revenue.
+
+### Trial management
+
+Allow administrators to:
+
+- View active trial users.
+- View expired trial users.
+- Configure future trial duration.
+- View trial expiration dates.
+- Monitor trial conversion.
+- Monitor aggregate trial usage.
+- Grant documented promotional extensions.
+- Detect trial abuse.
+- Configure trial limits.
+- Manage reminder schedules.
+
+Audit all trial extensions.
+
+### User management
+
+Allow authorized administrators to:
+
+- Search customer accounts.
+- View account status.
+- View subscription status.
+- View aggregate usage.
+- Suspend accounts.
+- Restore accounts.
+- Revoke sessions.
+- Manage support cases.
+
+Administrators must not routinely inspect private customer tasks, ideas, journals, notes or AI conversations.
+
+Any exceptional support access must be proportionate, authorized, time-limited and audited.
+
+### Subscription management
+
+Allow administrators to:
+
+- Create subscription plans.
+- Change USD prices.
+- Configure monthly and annual prices.
+- Configure subscription features.
+- Configure AI credit allowances.
+- Configure project limits.
+- Configure goal limits.
+- Configure habit limits.
+- Configure storage limits.
+- Manage promotions.
+- Enable or disable plans.
+- Manage plan versions.
+
+Do not provide independently fixed GHS subscription price fields.
+
+### Exchange rate management
+
+Create a dedicated Exchange Rate Management module.
+
+Display:
+
+- Current approved USD/GHS exchange rate.
+- Exchange rate provider.
+- Last successful update.
+- Next expected update.
+- Exchange rate history.
+- API availability.
+- Failed refresh attempts.
+- Current converted subscription amounts.
+- Current converted premium-product amounts.
+
+Allow the super administrator to:
+
+- Refresh exchange rate information.
+- Configure approved providers.
+- Configure maximum rate age.
+- Configure quotation validity.
+- Configure currency-display rules.
+- Manage audited emergency overrides.
+- Monitor retrieval failures.
+- Configure future settlement currencies.
+
+Restrict financial settings to appropriately authorized administrators.
+
+Audit all pricing and exchange rate modifications.
+
+### Payment management
+
+Display:
+
+- Verified transactions.
+- Pending transactions.
+- Failed transactions.
+- Paid-transaction refunds.
+- Chargebacks.
+- USD base prices.
+- Applied exchange rates.
+- Actual GHS amounts.
+- Payment references.
+- Payment channels.
+- Subscription renewals.
+- Reconciliation status.
+- Settlement information where available.
+
+Require additional authorization for sensitive financial operations.
+
+### AI management
+
+Allow administrators to:
+
+- Enable or disable AI.
+- Select approved models.
+- Configure AI operating modes.
+- Configure credit allowances.
+- Configure credit costs.
+- Configure token limits.
+- Configure request limits.
+- Monitor quotas.
+- Monitor AI usage.
+- Monitor provider failures.
+- Configure spending limits.
+- Grant audited promotional credits.
+- Enable emergency shutdown.
+
+Never display raw API secrets.
+
+### Infrastructure monitoring
+
+Display actual or clearly labeled estimated:
+
+- Worker requests.
+- Database reads.
+- Database writes.
+- Database storage.
+- Backup storage.
+- AI request consumption.
+- Notification activity.
+- System errors.
+- Service availability.
+- Remaining free-tier capacity.
+
+Where real-time quota data is unavailable, clearly disclose the limitation.
+
+### Website content management
+
+Allow the owner to edit:
+
+- Hero section.
+- Landing page.
+- Feature descriptions.
+- Pricing presentation.
+- Blog posts.
+- FAQs.
+- Announcements.
+- Support articles.
+- Contact information.
+- SEO metadata.
+- Template content.
+- Legal policy drafts.
+
+Provide a secure rich-text editor supporting:
+
+- Headings.
+- Bold.
+- Italics.
+- Underlining.
+- Lists.
+- Links.
+- Images where approved storage is available.
+
+Support draft, preview and publication workflows.
+
+### Customer support center
+
+Implement:
+
+- Support tickets.
+- Categories.
+- Priorities.
+- Ticket statuses.
+- Customer replies.
+- Administrator replies.
+- Internal notes.
+- Ticket assignment.
+- Resolution history.
+- Satisfaction feedback.
+
+### Administrative audit logs
+
+Record:
+
+- Administrator identity.
+- Action.
+- Affected resource.
+- Timestamp.
+- Reason.
+- Relevant before-and-after metadata.
+
+Protect audit records against ordinary unauthorized modification or deletion.
+
+Do not store unnecessary private customer information in logs.
+
+---
+
+## 51. ROLES AND PERMISSIONS
+
+Implement role-based access control.
+
+Roles:
+
+- Registered customer.
+- Support administrator.
+- Content administrator.
+- Billing administrator.
+- Super administrator.
+
+Subscription entitlements must remain separate from administrative roles.
+
+Every private API request must verify:
+
+- Authentication.
+- Authorization.
+- Resource ownership.
+- Subscription entitlement where applicable.
+- Applicable usage quota.
+
+Use least-privilege permissions.
+
+Never trust client-side claims about roles, payment status, trial eligibility or subscription expiration.
+
+---
+
+## 52. CLOUD DATABASE ARCHITECTURE
+
+Create an appropriate normalized Cloudflare D1 database.
+
+### Account and security records
+
+- Users.
+- User identities.
+- Sessions.
+- Roles.
+- Permissions.
+- Preferences.
+- Consent records.
+- Administrative audit logs.
+
+### Subscriptions and billing
+
+- Plans.
+- Plan versions.
+- Plan features.
+- USD prices.
+- Trials.
+- Subscriptions.
+- Subscription events.
+- Entitlements.
+- Exchange rate records.
+- Exchange rate overrides.
+- Payment quotations.
+- Payment orders.
+- Transactions.
+- Refunds.
+- Webhook events.
+
+### AI services
+
+- AI credit allocations.
+- AI credit ledger.
+- AI request metadata.
+- AI usage metrics.
+- AI configuration.
+
+### Productivity
+
+- Tasks.
+- Subtasks.
+- Task history.
+- Categories.
+- Tags.
+- Recurrence rules.
+- Ideas.
+- Idea versions.
+- Idea evaluations.
+- Projects.
+- Project milestones.
+- Goals.
+- Goal milestones.
+- Habits.
+- Habit completion records.
+- Calendar events.
+- Schedule blocks.
+- Focus sessions.
+- Notes.
+- Journal entries.
+
+### Platform operations
+
+- Notifications.
+- Push subscriptions.
+- Synchronization records.
+- Backup metadata.
+- Coupons.
+- Coupon redemptions.
+- Referrals.
+- Referral rewards.
+- Templates.
+- Template purchases.
+- Support tickets.
+- Support messages.
+- Blog posts.
+- Announcements.
+- Feature flags.
+- System settings.
+
+Implement:
+
+- Primary keys.
+- Foreign keys.
+- Unique constraints.
+- Appropriate indexes.
+- Safe schema migrations.
+- Parameterized queries.
+- Data validation.
+- Ownership enforcement.
+- Atomic database operations.
+- Supported D1 batch or transaction mechanisms.
+- Error handling.
+
+Optimize database operations to minimize unnecessary reads and writes.
+
+Every private customer-owned record must have enforced ownership.
+
+---
+
+## 53. FINANCIAL DATABASE RECORDS
+
+Every payment quotation, order and transaction must preserve relevant financial information.
+
+Store:
+
+- User ID.
+- Subscription plan ID.
+- Plan version.
+- Billing interval.
+- USD base amount in cents.
+- USD discount amount.
+- Final USD amount.
+- Applied exchange rate.
+- Exchange rate source.
+- Exchange rate timestamp.
+- Quotation expiration.
+- Final payable GHS amount.
+- Final amount in pesewas.
+- Payment currency.
+- Payment reference.
+- Payment status.
+- Payment method.
+- Verification timestamp.
+- Subscription activation timestamp.
+- Subscription expiration timestamp.
+- Actual provider fees where available.
+- Refund status.
+
+Do not recalculate historical payments using newer exchange rates.
+
+Preserve financial records for the applicable retention period.
+
+---
+
+## 54. BACKEND API ARCHITECTURE
+
+Implement documented backend API routes for:
+
+- Authentication.
+- Account management.
+- Trial activation.
+- Entitlement verification.
+- Subscription management.
+- Exchange rates.
+- Payment quotations.
+- Checkout initialization.
+- Payment verification.
+- Payment webhooks.
+- Refund processing.
+- Renewal.
+- AI generation.
+- AI credits.
+- Tasks.
+- Ideas.
+- Projects.
+- Goals.
+- Habits.
+- Calendar.
+- Focus sessions.
+- Notes.
+- Journal.
+- Synchronization.
+- Backup.
+- Notifications.
+- Referrals.
+- Coupons.
+- Templates.
+- Support.
+- Administration.
+
+Validate all requests.
+
+Use appropriate HTTP status codes.
+
+Provide structured error responses.
+
+Do not expose secrets, stack traces, internal queries or private records.
+
+Apply endpoint-specific authorization and rate limiting.
+
+Use idempotency for financial, AI credit and synchronization operations.
+
+Provide clear API documentation.
+
+---
+
+## 55. SECURITY AND DATA PRIVACY
+
+Implement production-oriented security controls.
+
+Include:
+
+- HTTPS.
+- Secure HTTP headers.
+- Content Security Policy.
+- CSRF protection.
+- XSS prevention.
+- SQL injection prevention.
+- Secure authentication.
+- Secure session management.
+- Session expiration.
+- Session revocation.
+- Input validation.
+- Output sanitization.
+- Rate limiting.
+- Bot protection.
+- Account isolation.
+- Administrative MFA.
+- Secret management.
+- Dependency vulnerability scanning.
+- Request size limits.
+- Secure attachment handling where enabled.
+- Audit logging.
+- Secure account deletion.
+- Data retention controls.
+- Backup recovery.
+- Incident response documentation.
+
+Never expose:
+
+- Gemini API keys.
+- Paystack secret keys.
+- Google OAuth secrets.
+- Session signing secrets.
+- Database credentials.
+- Administrative credentials.
+- Web Push private keys.
+
+Store actual credentials as protected backend secrets.
+
+Never commit credentials to GitHub.
+
+Do not log private customer content unnecessarily.
+
+Use encryption in transit and appropriate provider-supported encryption at rest.
+
+Do not claim end-to-end encryption unless genuinely implemented and verified.
+
+### AI privacy controls
+
+Before eligible external AI processing:
+
+- Explain the information being transmitted.
+- Explain the processing purpose.
+- Allow customers to review selected information.
+- Allow sensitive information to be excluded.
+- Obtain appropriate permission.
+- Minimize transmitted data.
+
+Do not transmit prohibited private information to unpaid AI providers.
+
+Protect against prompt injection and unsafe model-generated operations.
+
+Prepare functionality supporting applicable Ghanaian and international data protection, consumer protection, taxation and financial requirements.
+
+Do not claim legal compliance solely because policy pages have been generated.
+
+---
+
+## 56. GLOBAL SEARCH AND QUICK ACTIONS
+
+Implement global application search across:
+
+- Tasks.
+- Ideas.
+- Projects.
+- Goals.
+- Habits.
+- Notes.
+- Journal entries.
+- Calendar activities.
+
+Support:
+
+- Categories.
+- Tags.
+- Date filters.
+- Record-type filters.
+- Local offline search.
+
+Return only records belonging to the authenticated customer.
+
+Ordinary productivity search must remain locked after subscription expiration.
+
+Provide a mobile-friendly quick-action menu.
+
+---
+
+## 57. PERSONALIZATION AND SETTINGS
+
+Allow customers to configure:
+
+- Display name.
+- Profile information.
+- Theme.
+- System appearance.
+- Timezone.
+- Date format.
+- Time format.
+- Start of week.
+- Working hours.
+- Default task priority.
+- Dashboard layout.
+- Focus duration.
+- Break duration.
+- Notification preferences.
+- Habit preferences.
+- Categories.
+- Backup preferences.
+- Privacy controls.
+- AI permissions.
+- Connected calendars.
+- Subscription preferences.
+
+Include:
+
+- Install NexaDay.
+- Billing.
+- Personal data export.
+- Delete account.
+- Help and support.
+- About NexaDay.
+- Application version.
+
+Persist preferences appropriately.
+
+---
+
+## 58. SEO AND CUSTOMER ACQUISITION
+
+Optimize all public website pages for discoverability.
+
+Implement:
+
+- Page-specific SEO titles.
+- Meta descriptions.
+- Canonical URLs.
+- Open Graph metadata.
+- Social sharing images using supplied branding.
+- Sitemap.
+- Robots configuration.
+- Appropriate structured data.
+- Search-accessible public page content.
+- Blog.
+- Feature-specific landing pages.
+
+Target relevant topics including:
+
+- AI productivity planner.
+- Daily task management.
+- Idea management application.
+- Business idea organizer.
+- Student productivity.
+- Academic research planning.
+- Project management.
+- Goal tracking.
+- Habit tracking.
+- Personal productivity.
+- Offline productivity application.
+
+Exclude customer dashboards, private records and administrative areas from search indexing.
+
+Use actual authentication as the privacy mechanism.
+
+Avoid keyword stuffing, fake reviews and unsupported marketing claims.
+
+---
+
+## 59. BUSINESS AND PRODUCT ANALYTICS
+
+Implement privacy-conscious product analytics.
+
+Track events including:
+
+- Registration.
+- Trial activation.
+- Onboarding completion.
+- First task created.
+- First idea captured.
+- First project created.
+- First available AI operation.
+- Trial expiration.
+- Pricing page viewed.
+- Checkout initiated.
+- Payment verified.
+- Trial converted.
+- Subscription renewed.
+- Subscription cancelled.
+- Subscription expired.
+- Template purchased.
+- Referral converted.
+- PWA installed where measurable.
+
+Calculate:
+
+- Monthly recurring revenue.
+- Annualized recurring revenue.
+- Average revenue per subscriber.
+- Checkout conversion.
+- Trial-to-paid conversion.
+- Subscription churn.
+- Customer retention.
+- Daily active users.
+- Monthly active users.
+- Revenue by subscription plan.
+- Refund rate.
+- AI cost per subscriber.
+- Estimated gross margin.
+
+Report normalized subscription revenue in USD base-price terms.
+
+Report actual GHS collections separately.
+
+Clearly label any USD-equivalent conversion of collected revenue and document the exchange rate methodology.
+
+Do not sum different currencies without an explicit conversion method.
+
+Do not count free trial registrations as revenue.
+
+Do not include private task titles, idea descriptions, journal entries or confidential prompts in product analytics.
+
+Use actual financial and activity records.
+
+---
+
+## 60. FREE-TIER INFRASTRUCTURE AND COST CONTROL
+
+The project owner wants to minimize development and initial infrastructure expenses.
+
+Use commercially permitted free-tier services wherever possible.
+
+Monitor:
+
+- Worker requests.
+- Database reads.
+- Database writes.
+- Database storage.
+- Backup storage.
+- AI requests.
+- AI token usage.
+- Exchange rate API usage.
+- Email usage.
+- Scheduled jobs.
+- Notification delivery.
+
+Implement configurable warning thresholds:
+
+- 50% of available capacity.
+- 75% of available capacity.
+- 90% of available capacity.
+
+Implement appropriate trial admission and paid subscription capacity controls.
+
+Do not accept new subscriptions when the corresponding advertised services cannot reasonably be fulfilled.
+
+Prevent abusive free trials from exhausting infrastructure.
+
+Reserve operational capacity for authentication, billing, legitimate refunds, account export and essential services.
+
+Degrade nonessential functionality before critical services where practical.
+
+Disable new AI requests when quotas are exhausted.
+
+Do not automatically activate paid overages.
+
+Do not automatically activate services requiring billing details without owner approval.
+
+Distinguish:
+
+- Free development tools.
+- Free hosting allowances.
+- Free database allowances.
+- Free AI allowances.
+- Payment processing fees.
+- Regulatory expenses.
+- Optional services.
+- Future scaling expenses.
+
+Do not guarantee permanent zero-cost commercial operation.
+
+Provide an operational cost and capacity report.
+
+---
+
+## 61. AFRICAN AND INTERNATIONAL EXPANSION
+
+Design NexaDay for future expansion across Africa and international markets.
+
+Support:
+
+- Configurable countries.
+- Translation-ready interface strings.
+- Timezones.
+- Local date formats.
+- International phone formats.
+- Modular payment providers.
+- Configurable settlement currencies.
+- Configurable currency-display rules.
+- Applicable tax behavior.
+- Country-specific feature availability.
+
+USD remains the global internal base pricing currency.
+
+GHS is the initial payment settlement currency.
+
+Do not introduce independently fixed country-specific subscription prices.
+
+Prepare future automatic USD conversion into additional supported payment currencies.
+
+Enable additional markets only after merchant eligibility, settlement arrangements, AI availability and applicable legal requirements have been assessed.
+
+---
+
+## 62. TESTING AND QUALITY ASSURANCE
+
+Implement meaningful automated unit, integration and end-to-end tests.
+
+### Authentication and security tests
+
+Test:
+
+- Registration without payment.
+- Registration without payment details.
+- Secure OAuth authentication.
+- Session management.
+- Account isolation.
+- Administrative authorization.
+- Administrative MFA.
+- Unauthorized API requests.
+
+### Trial and access-control tests
+
+Test:
+
+- Automatic trial activation.
+- Exact 168-hour trial duration.
+- Trial countdown.
+- Trial expiration.
+- Repeated trial prevention.
+- Direct URL access after expiration.
+- API access after expiration.
+- Cached route access after expiration.
+- Offline entitlement expiration.
+- Subscription upgrade.
+- Restoration of access.
+
+### Exchange rate and payment tests
+
+Test:
+
+- USD base-price retrieval.
+- Exchange rate API retrieval.
+- Invalid exchange rate responses.
+- Cached rate handling.
+- Expired exchange rates.
+- Provider outages.
+- Emergency exchange rate overrides.
+- Decimal-safe currency calculations.
+- GHS rounding.
+- Quotation expiration.
+- Quotation refresh.
+- Exchange rate changes after checkout initialization.
+- Coupon application before conversion.
+- Paystack initialization.
+- Invalid payment amounts.
+- Incorrect currencies.
+- Invalid webhook signatures.
+- Duplicate webhooks.
+- Payment verification.
+- Subscription activation.
+- Manual renewals.
+- Paid-transaction refunds.
+- Chargebacks.
+- Subscription expiration.
+
+### Productivity tests
+
+Test:
+
+- Task creation.
+- Task completion.
+- Task recurrence.
+- Idea capture.
+- Draft recovery.
+- Idea-to-project conversion.
+- Idea-to-task conversion.
+- Project progress.
+- Goal tracking.
+- Habit streaks.
+- Calendar scheduling.
+- Focus timer recovery.
+- Notes.
+- Journal.
+- Analytics calculations.
+
+### AI tests
+
+Test:
+
+- Credit reservations.
+- Concurrent AI requests.
+- Credit refunds.
+- Credit expiration.
+- Quota exhaustion.
+- Privacy restrictions.
+- Prohibited free-tier inputs.
+- Structured response validation.
+- Provider failures.
+- Emergency shutdown.
+- Disabled billing behavior.
+
+### Offline and synchronization tests
+
+Test:
+
+- Offline task creation.
+- Offline idea capture.
+- Offline editing.
+- Synchronization conflicts.
+- Duplicate mutations.
+- Account switching.
+- Backup restoration.
+- Entitlement expiration.
+- Preservation of unsynchronized data.
+
+### Mobile and PWA tests
+
+Test:
+
+- Small-screen layouts.
+- Mobile navigation.
+- Touch interactions.
+- Mobile keyboard behavior.
+- Pricing cards.
+- Checkout usability.
+- Upgrade page.
+- AI chat layout.
+- Logo rendering.
+- Favicon rendering.
+- PWA installation.
+- Offline application startup.
+- Safe Service Worker updates.
+- Accessibility.
+- Mobile performance.
+
+Use separate testing databases.
+
+Use Paystack test mode.
+
+Use non-sensitive synthetic inputs for AI development.
+
+Never insert testing records into production accounts.
+
+Run actual TypeScript checks, linting, automated tests and production builds.
+
+Do not claim tests have passed unless they were actually executed.
+
+---
+
+## 63. DEPLOYMENT CONFIGURATION
+
+Prepare NexaDay for GitHub and Cloudflare deployment.
+
+Provide:
+
+- Complete package.json.
+- Vite configuration.
+- TypeScript configuration.
+- Tailwind configuration.
+- Wrangler configuration.
+- Cloudflare Worker backend.
+- Cloudflare D1 migrations.
+- Service Worker.
+- Web App Manifest.
+- Supplied logo assets.
+- Browser favicon configuration.
+- PWA icon configuration.
+- Environment variable examples.
+- Deployment scripts.
+- GitHub Actions configuration where appropriate.
+- README.
+- Local development guide.
+- Production deployment guide.
+- Backup and recovery guide.
+- Rollback procedure.
+- Security checklist.
+
+Configure appropriate commands:
+
+npm install
+
+npm run dev
+
+npm run build
+
+npm run preview
+
+npm run test
+
+npm run lint
+
+Document backend development and deployment commands separately where required.
+
+Provide configuration instructions for:
+
+- Application URL.
+- Cloudflare D1 database binding.
+- Google OAuth client ID.
+- Google OAuth client secret.
+- Session signing secrets.
+- Gemini API key.
+- Approved Gemini model.
+- AI operating mode.
+- Exchange rate provider configuration.
+- Maximum exchange rate age.
+- Payment quotation validity.
+- Paystack public key.
+- Paystack secret key.
+- Paystack webhook configuration.
+- Web Push credentials.
+- Turnstile credentials.
+- Optional transactional email credentials.
+- Initial super administrator provisioning.
+- AI spending limits.
+- Infrastructure quotas.
+
+Provide only blank placeholders in example environment files.
+
+Store real credentials securely.
+
+Never commit actual credentials.
+
+The project owner uses AI-assisted development and should not be required to write application code manually.
+
+Provide exact dashboard configuration steps and copy-and-paste terminal commands.
+
+Clearly identify external services that the owner must configure manually.
+
+---
+
+## 64. PRODUCTION RELEASE GATES
+
+Do not enable public commercial payments until:
+
+- Secure authentication works.
+- Registration without payment works.
+- Automatic seven-day trial activation works.
+- Trial expiration correctly locks the application.
+- Paid subscriptions restore access.
+- USD subscription pricing works correctly.
+- Automatic GHS conversion works.
+- Exchange rate failures are handled safely.
+- Quotation locking works.
+- Paystack test payments succeed.
+- Webhook verification succeeds.
+- Duplicate payments are handled safely.
+- Manual renewal works.
+- Paid subscription expiration works.
+- Account isolation is verified.
+- Administrator MFA is operational.
+- Offline restrictions are tested.
+- Cloud synchronization is tested.
+- Backup restoration is tested.
+- Mobile optimization is verified.
+- PWA installation works.
+- Supplied logos render correctly.
+- AI privacy restrictions are enforced.
+- AI quotas are configured.
+- Customer support is operational.
+- Relevant legal policies have been reviewed.
+- Applicable data protection requirements have been addressed.
+- Applicable taxation and business requirements have been addressed.
+- Ghana-facing currency presentation and payment practices have received appropriate regulatory review.
+
+Keep unavailable integrations disabled through feature flags.
+
+Do not advertise unavailable premium features.
+
+Do not accept payment for functionality that cannot reasonably be delivered.
+
+---
+
+## 65. IMPLEMENTATION PHASES
+
+Implement the application in logical phases while maintaining a functioning codebase.
+
+### Phase 1 — Existing application audit
+
+Inspect the current project.
+
+Identify:
+
+- Existing working modules.
+- Incomplete functionality.
+- Database problems.
+- Security vulnerabilities.
+- Performance problems.
+- Missing backend services.
+- Conflicting previous pricing logic.
+
+Preserve existing records and working functionality.
+
+### Phase 2 — Core infrastructure
+
+Implement Cloudflare infrastructure, database, authentication, authorization and security.
+
+### Phase 3 — Free trial and subscriptions
+
+Implement automatic seven-day free trials, subscription entitlements, application locking, Plus and Pro plans.
+
+### Phase 4 — Currency conversion and Paystack
+
+Implement USD-only base pricing, exchange rate retrieval, GHS conversion, payment quotations, Paystack payments, billing and renewals.
+
+### Phase 5 — Productivity application
+
+Complete dashboard, tasks, planner, calendar, Idea Vault, projects, goals, habits, focus mode, notes and journal.
+
+### Phase 6 — AI integration
+
+Implement offline intelligent assistance, permitted free Gemini operations, AI gateway, AI credit management and future contextual AI architecture.
+
+### Phase 7 — Offline and cloud services
+
+Implement offline entitlements, synchronization, backups, notifications and calendar integration.
+
+### Phase 8 — Commercial administration
+
+Implement super admin dashboard, exchange rate management, subscription management, business analytics, customer support, promotions and templates.
+
+### Phase 9 — Branding and mobile experience
+
+Apply both supplied logos.
+
+Complete mobile optimization, PWA installation, animations, accessibility, responsive layouts and SEO.
+
+### Phase 10 — Quality assurance and deployment
+
+Execute tests.
+
+Resolve identified defects.
+
+Prepare deployment configuration.
+
+Identify remaining external setup requirements and production blockers.
+
+Do not abandon incomplete phases.
+
+Do not substitute mock implementations for missing functionality.
+
+---
+
+## 66. FINAL DELIVERABLES
+
+Deliver:
+
+1. Complete functional source code.
+2. Responsive public website.
+3. Installable Progressive Web App.
+4. Official supplied NexaDay branding.
+5. Correct website favicon.
+6. Mobile-optimized customer application.
+7. Mobile-optimized administrative application.
+8. Secure customer authentication.
+9. Real cloud database.
+10. Offline database.
+11. Automatic seven-day free trial.
+12. Strict application lock after expiration.
+13. Plus subscription.
+14. Pro subscription.
+15. USD-only base pricing architecture.
+16. Automatic USD-to-GHS exchange rate integration.
+17. Secure payment quotations.
+18. Paystack test-mode integration.
+19. Subscription entitlement engine.
+20. Billing dashboard.
+21. AI assistant architecture.
+22. Permitted free Gemini integration.
+23. AI credit engine.
+24. Complete Idea Vault.
+25. Complete productivity modules.
+26. Cloud synchronization.
+27. Backup and restoration.
+28. Private super admin dashboard.
+29. Exchange rate management module.
+30. Business analytics.
+31. Template marketplace.
+32. Coupons.
+33. Referrals.
+34. Customer support system.
+35. Security controls.
+36. Automated tests.
+37. Deployment configuration.
+38. Production readiness report.
+39. Exact deployment instructions.
+
+The production readiness report must distinguish:
+
+- Features actually implemented.
+- Features actually tested.
+- Tests executed and their results.
+- External credentials still required.
+- Unconfigured integrations.
+- Provider limitations.
+- Free-tier restrictions.
+- Security limitations.
+- Remaining bugs.
+- Production blockers.
+- Estimated operational costs.
+- Features requiring future funding.
+- Features disabled for privacy or security reasons.
+
+Maintain an implementation checklist within the repository.
+
+Do not mark incomplete features as operational.
+
+---
+
+## 67. FINAL AUTHORITATIVE INSTRUCTIONS
+
+Begin implementation now.
+
+Do not provide only architectural explanations, wireframes, screenshots or development suggestions.
+
+Build actual working software.
+
+The final NexaDay business model is:
+
+**Register for free → Receive seven days of free access → Trial expires → Application locks → Select Plus or Pro → Complete payment → Application unlocks.**
+
+The free trial must be completely free.
+
+Do not collect payment during registration.
+
+Do not require credit card or Mobile Money details.
+
+Remove all previous upfront-payment trial logic.
+
+Remove all previous trial refund guarantee logic.
+
+Do not automatically charge customers when the trial expires.
+
+Do not introduce a permanent free subscription plan.
+
+The only subscription base prices are:
+
+- NexaDay Plus Monthly: USD 5.
+- NexaDay Plus Annually: USD 50.
+- NexaDay Pro Monthly: USD 10.
+- NexaDay Pro Annually: USD 100.
+
+Remove all previous independently fixed Ghanaian cedi prices.
+
+Use USD as the global internal base pricing currency.
+
+Automatically retrieve the latest available approved exchange rate.
+
+Automatically calculate the payable GHS amount.
+
+Process the converted payment through Paystack.
+
+Preserve the exact applied exchange rate and actual payment amount for every financial transaction.
+
+Use the two supplied official NexaDay logos.
+
+Use the square logo for the favicon, application icon and PWA installation assets.
+
+Use the horizontal logo for the website and relevant application branding.
+
+Do not redesign the supplied logos.
+
+Prioritize mobile-first optimization throughout the entire platform.
+
+Make the application fast, responsive, accessible and installable directly from supported browsers.
+
+Use free-tier development and infrastructure services wherever commercially permitted.
+
+Do not automatically activate paid services.
+
+Use permitted free Gemini functionality initially.
+
+Do not transmit prohibited private customer information to unpaid AI services.
+
+Do not generate mock production data.
+
+Do not fabricate payments, analytics, exchange rates or AI responses.
+
+Protect all customer information.
+
+Make commercial settings configurable through the private super admin dashboard.
+
+Preserve data integrity, security, usability and performance throughout implementation.
+
+Build NexaDay as a professional, intelligent, secure, scalable and revenue-generating SaaS product under NexaFlow Technologies.
+
+Proceed with implementation immediately.
