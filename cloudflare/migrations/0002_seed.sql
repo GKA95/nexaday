@@ -1,4 +1,3 @@
--- Idempotent default seed data for Cloudflare D1
 INSERT OR IGNORE INTO plans (
   id, code, name, version, usd_monthly_cents, usd_annual_cents,
   project_limit, goal_limit, habit_limit, storage_limit_mb,

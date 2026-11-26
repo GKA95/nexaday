@@ -1,6 +1,3 @@
--- NexaDay Normalized Schema (Cloudflare D1 & Local SQLite Compatible)
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
@@ -116,7 +113,7 @@ CREATE TABLE IF NOT EXISTS exchange_rate_failures (
 CREATE TABLE IF NOT EXISTS coupons (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
-  discount_type TEXT NOT NULL, -- 'percent' | 'fixed_usd_cents'
+  discount_type TEXT NOT NULL,
   discount_value INTEGER NOT NULL,
   plan_restriction TEXT,
   first_payment_only INTEGER NOT NULL DEFAULT 0,
@@ -168,7 +165,7 @@ CREATE TABLE IF NOT EXISTS payment_orders (
   paystack_pesewas INTEGER NOT NULL,
   currency TEXT NOT NULL DEFAULT 'GHS',
   channel TEXT,
-  status TEXT NOT NULL DEFAULT 'pending', -- pending | verified | failed | refunded
+  status TEXT NOT NULL DEFAULT 'pending',
   paystack_access_code TEXT,
   provider_fee_pesewas INTEGER,
   verified_at TEXT,
@@ -191,9 +188,9 @@ CREATE TABLE IF NOT EXISTS webhook_events (
 CREATE TABLE IF NOT EXISTS ai_credit_ledger (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  bucket TEXT NOT NULL, -- 'trial' | 'subscription' | 'purchased' | 'promotional'
+  bucket TEXT NOT NULL,
   delta INTEGER NOT NULL,
-  status TEXT NOT NULL, -- 'committed' | 'reserved' | 'refunded' | 'expired'
+  status TEXT NOT NULL,
   operation_id TEXT NOT NULL,
   operation_type TEXT NOT NULL,
   tokens_used INTEGER NOT NULL DEFAULT 0,
@@ -415,7 +412,7 @@ CREATE TABLE IF NOT EXISTS templates (
   category TEXT NOT NULL,
   description TEXT NOT NULL,
   usd_cents INTEGER NOT NULL DEFAULT 0,
-  included_in_plan TEXT NOT NULL DEFAULT 'trial', -- 'trial' | 'plus' | 'pro' | 'paid_only'
+  included_in_plan TEXT NOT NULL DEFAULT 'trial',
   payload_json TEXT NOT NULL,
   is_published INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
