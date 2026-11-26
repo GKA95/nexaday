@@ -45,9 +45,9 @@ npm run build      # Production Vite + PWA service worker build
 
 ```bash
 npx wrangler login
-npx wrangler d1 create nexaday-production
+npx wrangler d1 create nexaday
 # Copy the returned database_id into wrangler.toml
-npx wrangler d1 migrations apply nexaday-production --remote
+npx wrangler d1 migrations apply nexaday --remote
 npx wrangler secret put SESSION_SECRET    # 32+ random characters
 npx wrangler secret put GEMINI_API_KEY    # Optional: enables Mode B AI
 npx wrangler secret put PAYSTACK_SECRET_KEY # Optional: enables GHS checkout

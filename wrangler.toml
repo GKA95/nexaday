@@ -10,8 +10,8 @@ not_found_handling = "single-page-application"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "nexaday-production"
-database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+database_name = "nexaday"
+database_id = "cd5bb43d-9786-410c-8291-178ced0462e1"
 migrations_dir = "cloudflare/migrations"
 
 [triggers]
