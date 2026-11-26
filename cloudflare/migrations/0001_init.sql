@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   normalized_email TEXT NOT NULL UNIQUE,
   google_sub TEXT UNIQUE,
+  password_hash TEXT,
   display_name TEXT NOT NULL DEFAULT '',
   avatar_url TEXT,
   role TEXT NOT NULL DEFAULT 'customer',

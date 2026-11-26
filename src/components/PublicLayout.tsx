@@ -66,7 +66,7 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
 
             {!authenticated && (
               <Link
-                to="/auth?mode=login"
+                to="/auth"
                 className="inline-flex items-center justify-center px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-[#101828] dark:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
               >
                 Sign In
@@ -74,7 +74,7 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
             )}
 
             <Link
-              to={authenticated ? '/app' : '/auth'}
+              to={authenticated ? '/app' : '/auth?mode=trial'}
               className={`${
                 authenticated ? 'inline-flex' : 'hidden sm:inline-flex'
               } items-center justify-center px-3.5 sm:px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 min-h-[40px]`}
@@ -117,7 +117,7 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
               </button>
               {!authenticated && (
                 <Link
-                  to="/auth?mode=login"
+                  to="/auth"
                   onClick={() => setMobileMenuOpen(false)}
                   className="px-4 flex items-center justify-center min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-[#101828] dark:text-white"
                 >
@@ -125,7 +125,7 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
                 </Link>
               )}
               <Link
-                to={authenticated ? '/app' : '/auth'}
+                to={authenticated ? '/app' : '/auth?mode=trial'}
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex-1 flex items-center justify-center min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-medium whitespace-nowrap px-4"
               >

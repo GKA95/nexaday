@@ -323,9 +323,7 @@ export const UpgradePage: React.FC = () => {
 
             {!paystackConfigured && (
               <div className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 p-3 rounded-xl">
-                Paystack secret key is not yet set in environment secrets. Configure{' '}
-                <code>PAYSTACK_SECRET_KEY</code> and <code>PAYSTACK_PUBLIC_KEY</code> in Settings
-                → Secrets to complete live/test GHS checkout.
+                Paystack checkout is currently unavailable while payment credentials are being configured by the administrator.
               </div>
             )}
 

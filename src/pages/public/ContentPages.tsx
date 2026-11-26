@@ -17,7 +17,7 @@ export const FeaturesPage: React.FC = () => (
         </p>
         <div className="flex flex-wrap gap-3">
           <Link
-            to="/auth"
+            to="/auth?mode=trial"
             className="inline-flex items-center px-5 py-3 rounded-xl bg-[#2563EB] text-white text-sm font-semibold min-h-[44px]"
           >
             Start Your 7-Day Free Trial

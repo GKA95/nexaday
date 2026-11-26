@@ -34,11 +34,13 @@ import {
   createSignedOAuthState,
   generateId,
   generateToken,
+  hashPassword,
   rateLimit,
   renderOAuthCallbackHtml,
   securityHeadersMiddleware,
   setSessionCookie,
   sha256Hex,
+  verifyPassword,
   verifySignedOAuthState,
 } from './server/security.ts';
 
@@ -294,32 +296,119 @@ async function startServer() {
     }
   });
 
-  // 2. Direct Identity Registration / Sign-in (No payment or card required -> 7-day trial starts automatically)
-  app.post('/api/auth/register-trial', rateLimit(20, 60_000), (req, res) => {
+  // 2. Fresh Account Registration -> 7-day trial starts automatically (requires password, max 8 chars)
+  app.post('/api/auth/register-trial', rateLimit(15, 60_000), async (req, res) => {
+    const schema = z
+      .object({
+        email: z.string().email('Please provide a valid email address.').max(160),
+        displayName: z
+          .string()
+          .trim()
+          .min(2, 'Full name must be at least 2 characters.')
+          .max(80),
+        password: z
+          .string()
+          .min(6, 'Password must be between 6 and 8 characters.')
+          .max(8, 'Password cannot exceed 8 characters.'),
+        confirmPassword: z.string().min(1, 'Please confirm your password.').max(8),
+      })
+      .refine((data) => data.password === data.confirmPassword, {
+        message: 'Passwords do not match.',
+        path: ['confirmPassword'],
+      });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'INVALID_INPUT',
+        message: parsed.error.issues[0]?.message || 'Please check your registration details.',
+      });
+    }
+
+    const db = getDb();
+    const norm = normalizeEmail(parsed.data.email);
+    const existing = db
+      .prepare('SELECT id FROM users WHERE normalized_email = ?')
+      .get(norm) as {id: string} | undefined;
+    if (existing) {
+      return res.status(409).json({
+        error: 'ACCOUNT_EXISTS',
+        message: 'An account with this email already exists. Please sign in instead.',
+      });
+    }
+
+    const passwordHash = await hashPassword(parsed.data.password);
+    const {user, token, entitlement, isNewUser} = createOrLoginUserAndTrial({
+      email: parsed.data.email,
+      displayName: parsed.data.displayName,
+      passwordHash,
+      deviceLabel: req.headers['user-agent']?.slice(0, 60) || 'Web Browser',
+    });
+
+    setSessionCookie(res, token, 14 * 24 * 3600);
+    res.status(201).json({
+      token,
+      isNewUser,
+      user: sanitizeUserForClient(user),
+      entitlement,
+    });
+  });
+
+  // 3. Email + Password Sign-In for existing accounts
+  app.post('/api/auth/login', rateLimit(15, 60_000), async (req, res) => {
     const schema = z.object({
-      email: z.string().email().max(160),
-      displayName: z.string().min(2).max(80).optional(),
-      referralCode: z.string().max(32).optional(),
+      email: z.string().email('Please enter a valid email address.').max(160),
+      password: z.string().min(1, 'Password is required.').max(8, 'Password cannot exceed 8 characters.'),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
         error: 'INVALID_INPUT',
-        message: 'Please provide a valid email address.',
+        message: parsed.error.issues[0]?.message || 'Please enter your email and password.',
       });
     }
 
-    const {user, token, entitlement, isNewUser} = createOrLoginUserAndTrial({
-      email: parsed.data.email,
-      displayName: parsed.data.displayName || parsed.data.email.split('@')[0],
-      referralCode: parsed.data.referralCode,
-      deviceLabel: req.headers['user-agent']?.slice(0, 60) || 'Web Browser',
-    });
+    const db = getDb();
+    const norm = normalizeEmail(parsed.data.email);
+    const user = db
+      .prepare('SELECT * FROM users WHERE normalized_email = ?')
+      .get(norm) as UserRow | undefined;
 
+    if (!user) {
+      return res.status(401).json({
+        error: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password.',
+      });
+    }
+
+    if (!user.password_hash) {
+      return res.status(400).json({
+        error: 'OAUTH_ACCOUNT',
+        message: 'This account uses Google Sign-In. Please click Continue with Google above.',
+      });
+    }
+
+    const valid = await verifyPassword(parsed.data.password, user.password_hash);
+    if (!valid) {
+      return res.status(401).json({
+        error: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password.',
+      });
+    }
+
+    const now = new Date().toISOString();
+    const token = generateToken(32);
+    const expiresAt = new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString();
+    const deviceLabel = req.headers['user-agent']?.slice(0, 60) || 'Web Browser';
+    db.prepare(`
+      INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(generateId('ses'), user.id, sha256Hex(token), deviceLabel, expiresAt, now);
+
+    const entitlement = resolveUserEntitlement(user);
     setSessionCookie(res, token, 14 * 24 * 3600);
-    res.status(isNewUser ? 201 : 200).json({
+    res.json({
       token,
-      isNewUser,
       user: sanitizeUserForClient(user),
       entitlement,
     });
@@ -728,6 +817,7 @@ async function startServer() {
 function createOrLoginUserAndTrial(params: {
   email: string;
   googleSub?: string;
+  passwordHash?: string;
   displayName: string;
   avatarUrl?: string | null;
   referralCode?: string;
@@ -756,14 +846,15 @@ function createOrLoginUserAndTrial(params: {
 
     db.prepare(`
       INSERT INTO users (
-        id, email, normalized_email, google_sub, display_name, avatar_url,
+        id, email, normalized_email, google_sub, password_hash, display_name, avatar_url,
         role, referral_code, referred_by_user_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'customer', ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'customer', ?, ?, ?, ?)
     `).run(
       userId,
       params.email.trim(),
       norm,
       params.googleSub ?? null,
+      params.passwordHash ?? null,
       params.displayName.trim(),
       params.avatarUrl ?? null,
       ownRefCode,

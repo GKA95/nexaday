@@ -6,6 +6,7 @@ import {
   Circle,
   Clock,
   Crosshair,
+  Flame,
   FolderKanban,
   History,
   Lightbulb,
@@ -32,6 +33,37 @@ interface LocalInsightsPayload {
   };
   topPriorities: Array<{id: string; title: string; priority: string; dueDate: string | null}>;
   recommendations: string[];
+}
+
+export function computeDailyFocusStreak(
+  history: DailyFocusHistoryItem[],
+  todayStr: string
+): number {
+  const completedDates = new Set<string>();
+  for (const item of history) {
+    if (item?.date && item?.text?.trim()) {
+      completedDates.add(item.date);
+    }
+  }
+  if (completedDates.size === 0) return 0;
+
+  const baseMs = new Date(`${todayStr}T12:00:00Z`).getTime();
+  if (Number.isNaN(baseMs)) return 0;
+
+  const formatOffsetDate = (daysAgo: number) =>
+    new Date(baseMs - daysAgo * 86_400_000).toISOString().slice(0, 10);
+
+  let offset = completedDates.has(todayStr) ? 0 : 1;
+  if (!completedDates.has(formatOffsetDate(offset))) {
+    return 0;
+  }
+
+  let streak = 0;
+  while (completedDates.has(formatOffsetDate(offset))) {
+    streak += 1;
+    offset += 1;
+  }
+  return streak;
 }
 
 export const DashboardPage: React.FC = () => {
@@ -169,6 +201,7 @@ export const DashboardPage: React.FC = () => {
     return Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
   })();
 
+  const focusStreak = computeDailyFocusStreak(focusHistory, todayStr);
   const yesterdayStr = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const formatFocusHistoryDate = (dateStr: string) => {
     if (dateStr === todayStr) return 'Today';
@@ -357,11 +390,31 @@ export const DashboardPage: React.FC = () => {
           className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4 sm:p-5 space-y-3.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
               <h2 className="text-sm font-bold text-[#101828] dark:text-white flex items-center gap-2 whitespace-nowrap">
                 <Crosshair className="w-4 h-4 text-[#2563EB] shrink-0" />
                 <span>Today’s Focus</span>
               </h2>
+              <span className="text-xs text-slate-400 dark:text-slate-500" aria-hidden="true">
+                ·
+              </span>
+              <span
+                aria-label={`${focusStreak}-day streak`}
+                className={`inline-flex items-center gap-1 text-xs font-semibold tabular-nums whitespace-nowrap ${
+                  focusStreak > 0
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Flame
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    focusStreak > 0
+                      ? 'text-amber-500 fill-amber-500/20'
+                      : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                />
+                <span>{focusStreak}-day streak</span>
+              </span>
               <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500" aria-hidden="true">
                 ·
               </span>

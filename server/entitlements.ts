@@ -14,6 +14,7 @@ export interface UserRow {
   email: string;
   normalized_email: string;
   google_sub: string | null;
+  password_hash?: string | null;
   display_name: string;
   avatar_url: string | null;
   role: UserRole;

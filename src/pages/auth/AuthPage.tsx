@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom';
-import {ArrowRight} from 'lucide-react';
+import {ArrowRight, Eye, EyeOff} from 'lucide-react';
 import type {EntitlementSummary} from '../../../shared/types';
 import {BrandLogo} from '../../components/BrandLogo';
 import {apiFetch} from '../../lib/api';
@@ -11,7 +11,7 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   invalid_state: 'Your Google sign-in session expired. Please try again.',
   oauth_token_failed: 'Unable to complete Google sign-in. Please try again.',
   email_not_verified: 'Your Google account email must be verified to sign in.',
-  oauth_unconfigured: 'Google OAuth credentials are not configured yet.',
+  oauth_unconfigured: 'Google Sign-In is currently unavailable.',
   oauth_failed: 'Google sign-in failed. Please try again.',
 };
 
@@ -40,11 +40,16 @@ export const AuthPage: React.FC = () => {
   const {authenticated, entitlement, setSessionFromAuth} = useAppStore();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const mode = searchParams.get('mode') === 'login' ? 'login' : 'trial';
+  const mode = searchParams.get('mode') === 'trial' ? 'trial' : 'login';
   const urlErrorCode = searchParams.get('error');
 
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
   const [googleUrl, setGoogleUrl] = useState<string | null>(null);
   const [googlePending, setGooglePending] = useState(false);
@@ -135,12 +140,31 @@ export const AuthPage: React.FC = () => {
     return <Navigate to={entitlement.hasProductivityAccess ? '/app' : '/upgrade'} replace />;
   }
 
+  const switchMode = (nextMode: 'login' | 'trial') => {
+    setError(null);
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    if (nextMode === 'trial') {
+      setSearchParams({mode: 'trial'});
+    } else {
+      setSearchParams({});
+    }
+  };
+
   const handleGoogleSignIn = () => {
     setError(null);
     if (!googleConfigured || !googleUrl) {
-      setError(
-        'Google Sign-In is not enabled yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in your environment secrets, or continue with your email below.'
-      );
+      setError('Google Sign-In is currently unavailable. Please use email and password below.');
+      return;
+    }
+
+    // Standard full-page redirect when top-level (e.g. production Cloudflare domain);
+    // popup + postMessage when embedded inside an iframe preview.
+    if (window.self === window.top) {
+      setGooglePending(true);
+      window.location.assign(googleUrl);
       return;
     }
 
@@ -155,12 +179,7 @@ export const AuthPage: React.FC = () => {
     );
 
     if (!popup) {
-      // Fallback to direct redirect when running top-level outside an iframe
-      if (window.self === window.top) {
-        window.location.assign(googleUrl);
-        return;
-      }
-      setError('Popup was blocked by your browser. Please allow popups for this site to sign in with Google.');
+      setError('Popup was blocked by your browser. Please allow popups to sign in with Google.');
       return;
     }
 
@@ -182,21 +201,61 @@ export const AuthPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError('Please enter your email address.');
+      return;
+    }
+
+    if (mode === 'trial') {
+      const trimmedName = displayName.trim();
+      if (trimmedName.length < 2) {
+        setError('Please enter your full name (at least 2 characters).');
+        return;
+      }
+      if (password.length < 6 || password.length > 8) {
+        setError('Password must be between 6 and 8 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+    } else {
+      if (!password || password.length > 8) {
+        setError('Please enter your password (maximum 8 characters).');
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
+      const endpoint = mode === 'trial' ? '/api/auth/register-trial' : '/api/auth/login';
+      const payload =
+        mode === 'trial'
+          ? {
+              email: trimmedEmail,
+              displayName: displayName.trim(),
+              password,
+              confirmPassword,
+            }
+          : {
+              email: trimmedEmail,
+              password,
+            };
+
       const res = await apiFetch<{
         token: string;
-        isNewUser: boolean;
+        isNewUser?: boolean;
         user: ClientUser;
         entitlement: EntitlementSummary;
-      }>('/api/auth/register-trial', {
+      }>(endpoint, {
         method: 'POST',
-        body: JSON.stringify({
-          email: email.trim(),
-          displayName: displayName.trim() || undefined,
-        }),
+        body: JSON.stringify(payload),
       });
+
       await setSessionFromAuth(res.user, res.entitlement, res.token);
       if (!res.entitlement.hasProductivityAccess) {
         navigate('/upgrade');
@@ -206,106 +265,178 @@ export const AuthPage: React.FC = () => {
         navigate('/app');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : mode === 'trial'
+            ? 'Unable to create your account.'
+            : 'Sign-in failed.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
+  const passwordsMismatch =
+    mode === 'trial' && confirmPassword.length > 0 && password !== confirmPassword;
+
   return (
     <div className="min-h-screen flex flex-col justify-center bg-[#F8FAFC] dark:bg-[#0B1220] px-4 py-10">
-      <div className="max-w-md w-full mx-auto space-y-6">
+      <div className="max-w-[420px] w-full mx-auto space-y-6">
         <div className="text-center space-y-2">
           <Link to="/" className="inline-flex justify-center">
-            <BrandLogo heightClass="h-9" />
+            <BrandLogo heightClass="h-8" />
           </Link>
-          <h1 className="text-2xl font-bold text-[#101828] dark:text-white pt-2">
-            {mode === 'login' ? 'Sign In to NexaDay' : 'Start Your 7-Day Free Trial'}
+          <h1 className="text-2xl font-bold tracking-tight text-[#101828] dark:text-white pt-2">
+            {mode === 'login' ? 'Sign in to NexaDay' : 'Create your NexaDay account'}
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-300">
+          <p className="text-sm text-slate-600 dark:text-slate-400">
             {mode === 'login'
-              ? 'Sign in with Google or your email address to access your workspace.'
-              : 'No credit card required. No Mobile Money details required. Zero automatic charges.'}
+              ? 'Welcome back. Sign in to access your workspace.'
+              : 'Start your 7-day free trial. No card required.'}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 shadow-xs space-y-5">
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setSearchParams({mode: 'login'});
-              }}
-              className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
-                mode === 'login'
-                  ? 'bg-white dark:bg-[#101828] text-[#101828] dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-[#101828] dark:hover:text-white'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setSearchParams({});
-              }}
-              className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
-                mode === 'trial'
-                  ? 'bg-white dark:bg-[#101828] text-[#101828] dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-[#101828] dark:hover:text-white'
-              }`}
-            >
-              Start Free Trial
-            </button>
-          </div>
-
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 sm:p-7 shadow-xs space-y-5">
+          {/* Primary Google Sign-In at the top */}
           <button
             type="button"
             onClick={handleGoogleSignIn}
             disabled={googlePending || googleConfigured === null}
-            className="w-full min-h-[46px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-[#101828] dark:text-white flex items-center justify-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 transition-colors"
+            className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-[#101828] dark:text-white flex items-center justify-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 transition-colors"
           >
             <GoogleGlyph />
-            <span>
-              {googlePending ? 'Waiting for Google sign-in...' : 'Continue with Google'}
-            </span>
+            <span>{googlePending ? 'Redirecting to Google...' : 'Continue with Google'}</span>
           </button>
 
-          <div className="relative flex py-1 items-center">
+          <div className="relative flex items-center">
             <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-            <span className="shrink mx-3 text-xs text-slate-400">or continue with email</span>
+            <span className="shrink mx-3 text-xs text-slate-400">or</span>
             <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'trial' && (
+              <div>
+                <label
+                  htmlFor="auth-display-name"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Full name
+                </label>
+                <input
+                  id="auth-display-name"
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  autoComplete="name"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Kwame Boateng"
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+              </div>
+            )}
+
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                Email Address
+              <label
+                htmlFor="auth-email"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+              >
+                Email address
               </label>
               <input
+                id="auth-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
               />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="auth-password"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Password
+                </label>
+                {mode === 'trial' && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    6–8 characters ({password.length}/8)
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={mode === 'trial' ? 6 : 1}
+                  maxLength={8}
+                  autoComplete={mode === 'trial' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value.slice(0, 8))}
+                  placeholder={mode === 'trial' ? 'Max 8 characters' : 'Enter your password'}
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3.5 pr-11 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             {mode === 'trial' && (
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                  Full Name / Display Name
+                <label
+                  htmlFor="auth-confirm-password"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Confirm password
                 </label>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Kwame Boateng"
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-                />
+                <div className="relative">
+                  <input
+                    id="auth-confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    maxLength={8}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value.slice(0, 8))}
+                    placeholder="Re-enter password"
+                    className={`w-full min-h-[42px] rounded-xl border bg-white dark:bg-slate-900 pl-3.5 pr-11 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
+                      passwordsMismatch
+                        ? 'border-red-400 dark:border-red-700'
+                        : 'border-slate-200 dark:border-slate-700'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+                {passwordsMismatch && (
+                  <p className="mt-1 text-xs text-[#DC2626]">Passwords do not match.</p>
+                )}
               </div>
             )}
 
@@ -318,20 +449,46 @@ export const AuthPage: React.FC = () => {
             <button
               type="submit"
               disabled={loading || googlePending}
-              className="w-full min-h-[46px] rounded-xl bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
             >
               <span>
                 {loading
                   ? mode === 'login'
-                    ? 'Signing In...'
-                    : 'Activating Trial...'
+                    ? 'Signing in...'
+                    : 'Creating account...'
                   : mode === 'login'
-                    ? 'Sign In'
-                    : 'Activate 7-Day Free Trial'}
+                    ? 'Sign in'
+                    : 'Start with a free trial'}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+
+          <p className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center text-xs text-slate-600 dark:text-slate-400">
+            {mode === 'login' ? (
+              <>
+                Don&apos;t have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('trial')}
+                  className="font-semibold text-[#2563EB] hover:underline"
+                >
+                  Start with a free trial
+                </button>
+              </>
+            ) : (
+              <>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className="font-semibold text-[#2563EB] hover:underline"
+                >
+                  Sign in
+                </button>
+              </>
+            )}
+          </p>
         </div>
 
         <p className="text-center text-xs text-slate-500 dark:text-slate-400">

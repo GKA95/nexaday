@@ -28,6 +28,11 @@ export function getDb(): DatabaseSync {
   const schemaSql = fs.readFileSync(migrationPath, 'utf8');
   db.exec(schemaSql);
 
+  const userColumns = db.prepare("PRAGMA table_info('users')").all() as Array<{name: string}>;
+  if (!userColumns.some((col) => col.name === 'password_hash')) {
+    db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT;');
+  }
+
   seedDefaults(db);
   dbInstance = db;
   return db;

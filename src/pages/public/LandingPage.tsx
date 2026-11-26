@@ -129,7 +129,7 @@ export const LandingPage: React.FC = () => {
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
                 <Link
-                  to="/auth"
+                  to="/auth?mode=trial"
                   className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-semibold text-sm sm:text-base transition-colors min-h-[48px]"
                 >
                   <span>Start Your 7-Day Free Trial</span>
@@ -370,7 +370,7 @@ export const LandingPage: React.FC = () => {
                   </div>
 
                   <Link
-                    to="/auth"
+                    to="/auth?mode=trial"
                     className={`mt-8 w-full min-h-[44px] rounded-xl flex items-center justify-center text-sm font-semibold transition-colors ${
                       plan.code === 'trial'
                         ? 'bg-[#101828] dark:bg-slate-800 text-white hover:opacity-90'

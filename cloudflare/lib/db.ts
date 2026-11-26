@@ -9,6 +9,7 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     email TEXT NOT NULL UNIQUE,
     normalized_email TEXT NOT NULL UNIQUE,
     google_sub TEXT UNIQUE,
+    password_hash TEXT,
     display_name TEXT NOT NULL DEFAULT '',
     avatar_url TEXT,
     role TEXT NOT NULL DEFAULT 'customer',
@@ -475,8 +476,15 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
   const check = await db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'analytics_events'")
     .first<{name: string}>();
-  if (check?.name) return;
-  await db.batch(D1_SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+  if (!check?.name) {
+    await db.batch(D1_SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+    return;
+  }
+  try {
+    await db.prepare('SELECT password_hash FROM users LIMIT 1').first();
+  } catch {
+    await db.prepare('ALTER TABLE users ADD COLUMN password_hash TEXT').run();
+  }
 }
 
 export async function ensureD1Seeded(db: D1Database, env: Env): Promise<void> {

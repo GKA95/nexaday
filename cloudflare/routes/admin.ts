@@ -165,7 +165,7 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
             },
           },
           200,
-          {'Set-Cookie': buildCookieHeader('nexaday_session', token, 8 * 3600)}
+          {'Set-Cookie': buildCookieHeader('nexaday_session', token, 8 * 3600, request)}
         );
       }
     }
@@ -230,7 +230,7 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
         user: {id: user.id, email: user.email, role: user.role, displayName: user.display_name},
       },
       200,
-      {'Set-Cookie': buildCookieHeader('nexaday_session', token, 8 * 3600)}
+      {'Set-Cookie': buildCookieHeader('nexaday_session', token, 8 * 3600, request)}
     );
   }
 

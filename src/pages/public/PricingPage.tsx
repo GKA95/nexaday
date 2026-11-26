@@ -115,7 +115,7 @@ export const PricingPage: React.FC = () => {
                 </div>
 
                 <Link
-                  to="/auth"
+                  to="/auth?mode=trial"
                   className="mt-8 w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white font-semibold text-sm flex items-center justify-center hover:bg-blue-700"
                 >
                   Start 7-Day Free Trial

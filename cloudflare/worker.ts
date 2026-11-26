@@ -34,9 +34,11 @@ import {
   generateId,
   generateToken,
   getCookieValue,
+  hashPassword,
   jsonResponse,
   renderOAuthCallbackHtml,
   sha256Hex,
+  verifyPassword,
   verifySameOriginMutation,
   verifySignedOAuthState,
   withSecurityHeaders,
@@ -81,7 +83,7 @@ async function createOrLoginUserAndTrial(
     googleSub?: string;
     displayName: string;
     avatarUrl?: string | null;
-    referralCode?: string;
+    passwordHash?: string;
     deviceLabel: string;
   }
 ) {
@@ -98,31 +100,23 @@ async function createOrLoginUserAndTrial(
     isNewUser = true;
     const userId = generateId('usr');
     const ownRefCode = `NX-${userId.slice(-6).toUpperCase()}`;
-    let referrerId: string | null = null;
-    if (params.referralCode) {
-      const refRow = await db
-        .prepare('SELECT id FROM users WHERE referral_code = ?')
-        .bind(params.referralCode.trim().toUpperCase())
-        .first<{id: string}>();
-      if (refRow) referrerId = refRow.id;
-    }
 
     await db
       .prepare(
         `INSERT INTO users (
-           id, email, normalized_email, google_sub, display_name, avatar_url,
+           id, email, normalized_email, google_sub, password_hash, display_name, avatar_url,
            role, referral_code, referred_by_user_id, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, 'customer', ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'customer', ?, NULL, ?, ?)`
       )
       .bind(
         userId,
         params.email.trim(),
         norm,
         params.googleSub ?? null,
+        params.passwordHash ?? null,
         params.displayName.trim(),
         params.avatarUrl ?? null,
         ownRefCode,
-        referrerId,
         now,
         now
       )
@@ -223,7 +217,7 @@ export default {
     await ensureD1Seeded(env.DB, env);
     const db = env.DB;
     const ctx: RequestContext = {request, env, url, params: {}};
-    const appBaseUrl = env.APP_URL || url.origin;
+    const appBaseUrl = (env.APP_URL?.trim() || url.origin).replace(/\/+$/, '');
 
     try {
       // ---------- PAYSTACK RAW WEBHOOK ----------
@@ -280,8 +274,10 @@ export default {
           settlementCurrency: 'GHS',
           exchangeRate: rate,
           plans: formattedPlans,
-          paystackPublicKeyConfigured: Boolean(env.PAYSTACK_PUBLIC_KEY),
-          googleOAuthConfigured: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+          paystackPublicKeyConfigured: Boolean(env.PAYSTACK_PUBLIC_KEY?.trim()),
+          googleOAuthConfigured: Boolean(
+            env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()
+          ),
         });
       }
 
@@ -311,8 +307,8 @@ export default {
 
       // ---------- AUTHENTICATION ----------
       if (pathname === '/api/auth/google/url' && method === 'GET') {
-        const clientId = env.GOOGLE_CLIENT_ID;
-        const clientSecret = env.GOOGLE_CLIENT_SECRET;
+        const clientId = env.GOOGLE_CLIENT_ID?.trim();
+        const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
         const redirectUri = `${appBaseUrl}/api/auth/google/callback`;
         if (!clientId || !clientSecret) {
           return jsonResponse({
@@ -339,7 +335,7 @@ export default {
             url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
           },
           200,
-          {'Set-Cookie': buildCookieHeader('nexaday_oauth_state', state, 600)}
+          {'Set-Cookie': buildCookieHeader('nexaday_oauth_state', state, 600, request)}
         );
       }
 
@@ -375,8 +371,8 @@ export default {
 
         const code = url.searchParams.get('code') || '';
         const state = url.searchParams.get('state') || '';
-        const clientId = env.GOOGLE_CLIENT_ID;
-        const clientSecret = env.GOOGLE_CLIENT_SECRET;
+        const clientId = env.GOOGLE_CLIENT_ID?.trim();
+        const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
         if (!code || !clientId || !clientSecret) {
           return htmlReply(
             renderOAuthCallbackHtml({
@@ -412,13 +408,23 @@ export default {
               grant_type: 'authorization_code',
             }),
           });
-          const tokenJson = (await tokenRes.json()) as {access_token?: string};
+          const tokenJson = (await tokenRes.json()) as {
+            access_token?: string;
+            error?: string;
+            error_description?: string;
+          };
           if (!tokenJson.access_token) {
+            const msg =
+              tokenJson.error === 'redirect_uri_mismatch'
+                ? 'Google redirect URI mismatch. Ensure the callback URL matches your Google Cloud OAuth configuration.'
+                : tokenJson.error === 'invalid_client'
+                  ? 'Google OAuth client credentials are invalid. Please check the saved secrets.'
+                  : 'Unable to verify Google authorization code.';
             return htmlReply(
               renderOAuthCallbackHtml({
                 ok: false,
                 error: 'oauth_token_failed',
-                message: 'Unable to verify Google authorization code.',
+                message: msg,
               })
             );
           }
@@ -465,7 +471,7 @@ export default {
               entitlement,
               redirectPath,
             }),
-            {'Set-Cookie': buildCookieHeader('nexaday_session', token, 14 * 24 * 3600)}
+            {'Set-Cookie': buildCookieHeader('nexaday_session', token, 14 * 24 * 3600, request)}
           );
         } catch {
           return htmlReply(
@@ -479,30 +485,63 @@ export default {
       }
 
       if (pathname === '/api/auth/register-trial' && method === 'POST') {
-        if (!checkRateLimit(request, pathname, 20, 60_000)) {
+        if (!checkRateLimit(request, pathname, 15, 60_000)) {
           return jsonResponse(
             {error: 'RATE_LIMITED', message: 'Too many requests. Please pause briefly and try again.'},
             429
           );
         }
-        const schema = z.object({
-          email: z.string().email().max(160),
-          displayName: z.string().min(2).max(80).optional(),
-          referralCode: z.string().max(32).optional(),
-        });
+        const schema = z
+          .object({
+            email: z.string().email('Please provide a valid email address.').max(160),
+            displayName: z
+              .string()
+              .trim()
+              .min(2, 'Full name must be at least 2 characters.')
+              .max(80),
+            password: z
+              .string()
+              .min(6, 'Password must be between 6 and 8 characters.')
+              .max(8, 'Password cannot exceed 8 characters.'),
+            confirmPassword: z.string().min(1, 'Please confirm your password.').max(8),
+          })
+          .refine((data) => data.password === data.confirmPassword, {
+            message: 'Passwords do not match.',
+            path: ['confirmPassword'],
+          });
+
         const body = await readJsonBody(request);
         const parsed = schema.safeParse(body);
         if (!parsed.success) {
           return jsonResponse(
-            {error: 'INVALID_INPUT', message: 'Please provide a valid email address.'},
+            {
+              error: 'INVALID_INPUT',
+              message: parsed.error.issues[0]?.message || 'Please check your registration details.',
+            },
             400
           );
         }
 
+        const norm = normalizeEmail(parsed.data.email);
+        const existing = await db
+          .prepare('SELECT id FROM users WHERE normalized_email = ?')
+          .bind(norm)
+          .first<{id: string}>();
+        if (existing) {
+          return jsonResponse(
+            {
+              error: 'ACCOUNT_EXISTS',
+              message: 'An account with this email already exists. Please sign in instead.',
+            },
+            409
+          );
+        }
+
+        const passwordHash = await hashPassword(parsed.data.password);
         const {user, token, entitlement, isNewUser} = await createOrLoginUserAndTrial(db, env, {
           email: parsed.data.email,
-          displayName: parsed.data.displayName || parsed.data.email.split('@')[0],
-          referralCode: parsed.data.referralCode,
+          displayName: parsed.data.displayName,
+          passwordHash,
           deviceLabel: request.headers.get('user-agent')?.slice(0, 60) || 'Web Browser',
         });
 
@@ -513,8 +552,89 @@ export default {
             user: sanitizeUserForClient(user),
             entitlement,
           },
-          isNewUser ? 201 : 200,
-          {'Set-Cookie': buildCookieHeader('nexaday_session', token, 14 * 24 * 3600)}
+          201,
+          {'Set-Cookie': buildCookieHeader('nexaday_session', token, 14 * 24 * 3600, request)}
+        );
+      }
+
+      if (pathname === '/api/auth/login' && method === 'POST') {
+        if (!checkRateLimit(request, pathname, 15, 60_000)) {
+          return jsonResponse(
+            {error: 'RATE_LIMITED', message: 'Too many requests. Please pause briefly and try again.'},
+            429
+          );
+        }
+        const schema = z.object({
+          email: z.string().email('Please enter a valid email address.').max(160),
+          password: z
+            .string()
+            .min(1, 'Password is required.')
+            .max(8, 'Password cannot exceed 8 characters.'),
+        });
+        const body = await readJsonBody(request);
+        const parsed = schema.safeParse(body);
+        if (!parsed.success) {
+          return jsonResponse(
+            {
+              error: 'INVALID_INPUT',
+              message: parsed.error.issues[0]?.message || 'Please enter your email and password.',
+            },
+            400
+          );
+        }
+
+        const norm = normalizeEmail(parsed.data.email);
+        const user = await db
+          .prepare('SELECT * FROM users WHERE normalized_email = ?')
+          .bind(norm)
+          .first<UserRow>();
+
+        if (!user) {
+          return jsonResponse(
+            {error: 'INVALID_CREDENTIALS', message: 'Invalid email or password.'},
+            401
+          );
+        }
+
+        if (!user.password_hash) {
+          return jsonResponse(
+            {
+              error: 'OAUTH_ACCOUNT',
+              message: 'This account uses Google Sign-In. Please click Continue with Google above.',
+            },
+            400
+          );
+        }
+
+        const valid = await verifyPassword(parsed.data.password, user.password_hash);
+        if (!valid) {
+          return jsonResponse(
+            {error: 'INVALID_CREDENTIALS', message: 'Invalid email or password.'},
+            401
+          );
+        }
+
+        const now = new Date().toISOString();
+        const token = generateToken(32);
+        const expiresAt = new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString();
+        const deviceLabel = request.headers.get('user-agent')?.slice(0, 60) || 'Web Browser';
+        await db
+          .prepare(
+            `INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`
+          )
+          .bind(generateId('ses'), user.id, sha256Hex(token), deviceLabel, expiresAt, now)
+          .run();
+
+        const entitlement = await resolveUserEntitlement(db, user, env);
+        return jsonResponse(
+          {
+            token,
+            user: sanitizeUserForClient(user),
+            entitlement,
+          },
+          200,
+          {'Set-Cookie': buildCookieHeader('nexaday_session', token, 14 * 24 * 3600, request)}
         );
       }
 
@@ -559,7 +679,7 @@ export default {
         return jsonResponse(
           {ok: true},
           200,
-          {'Set-Cookie': buildCookieHeader('nexaday_session', '', 0)}
+          {'Set-Cookie': buildCookieHeader('nexaday_session', '', 0, request)}
         );
       }
 
@@ -724,7 +844,7 @@ export default {
         return jsonResponse(
           {ok: true},
           200,
-          {'Set-Cookie': buildCookieHeader('nexaday_session', '', 0)}
+          {'Set-Cookie': buildCookieHeader('nexaday_session', '', 0, request)}
         );
       }
 

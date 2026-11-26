@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {calculateGhsFromUsdCents} from '../shared/types.ts';
+import {computeDailyFocusStreak} from '../src/pages/app/DashboardPage.tsx';
 import {computeHabitStreak} from '../src/pages/app/ProjectsGoalsHabitsPages.tsx';
 import {
   createSignedOAuthState,
@@ -103,6 +104,19 @@ describe('Security, Password Scrypt, TOTP MFA & HTML Sanitization', () => {
     const expiredState = createSignedOAuthState(-1000);
     expect(verifySignedOAuthState(expiredState)).toBe(false);
   });
+
+  it('hashes passwords via Worker PBKDF2-SHA256 and verifies OAuth state across isolates', async () => {
+    const cfSec = await import('../cloudflare/lib/security.ts');
+    const pbkdf2Hash = await cfSec.hashPassword('Pass1234');
+    expect(pbkdf2Hash.startsWith('pbkdf2:100000:')).toBe(true);
+    expect(await cfSec.verifyPassword('Pass1234', pbkdf2Hash)).toBe(true);
+    expect(await cfSec.verifyPassword('Wrong123', pbkdf2Hash)).toBe(false);
+
+    const mockEnv = {GOOGLE_CLIENT_SECRET: 'test-client-secret-value'} as any;
+    const state = cfSec.createSignedOAuthState(mockEnv);
+    expect(cfSec.verifySignedOAuthState(state, mockEnv)).toBe(true);
+    expect(cfSec.verifySignedOAuthState(`${state}tamper`, mockEnv)).toBe(false);
+  });
 });
 
 describe('Habit Streak Calculation', () => {
@@ -129,6 +143,44 @@ describe('Habit Streak Calculation', () => {
       '2026-11-25'
     );
     expect(streak).toBe(3);
+  });
+});
+
+describe('Daily Focus Streak Calculation', () => {
+  it('counts consecutive completed days including today and preserves streak until yesterday if today is pending', () => {
+    expect(computeDailyFocusStreak([], '2026-11-26')).toBe(0);
+
+    // Streak ending today (26, 25, 24) with gap before (22)
+    expect(
+      computeDailyFocusStreak(
+        [
+          {date: '2026-11-26', text: 'Ship release', completedAt: '2026-11-26T10:00:00Z'},
+          {date: '2026-11-25', text: 'Write tests', completedAt: '2026-11-25T10:00:00Z'},
+          {date: '2026-11-24', text: 'Plan sprint', completedAt: '2026-11-24T10:00:00Z'},
+          {date: '2026-11-22', text: 'Earlier goal', completedAt: '2026-11-22T10:00:00Z'},
+        ],
+        '2026-11-26'
+      )
+    ).toBe(3);
+
+    // Today not completed yet, yesterday & day before completed -> streak is 2
+    expect(
+      computeDailyFocusStreak(
+        [
+          {date: '2026-11-25', text: 'Write tests', completedAt: '2026-11-25T10:00:00Z'},
+          {date: '2026-11-24', text: 'Plan sprint', completedAt: '2026-11-24T10:00:00Z'},
+        ],
+        '2026-11-26'
+      )
+    ).toBe(2);
+
+    // Neither today nor yesterday completed -> streak broken (0)
+    expect(
+      computeDailyFocusStreak(
+        [{date: '2026-11-24', text: 'Old goal', completedAt: '2026-11-24T10:00:00Z'}],
+        '2026-11-26'
+      )
+    ).toBe(0);
   });
 });
 

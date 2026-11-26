@@ -4,8 +4,16 @@ import type {Env} from '../types.ts';
 let ephemeralSecret: string | null = null;
 
 function getSessionSecret(env: Env): string {
-  if (env.SESSION_SECRET && env.SESSION_SECRET.length >= 16) {
-    return env.SESSION_SECRET;
+  const configured = env.SESSION_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  const fallbackSource =
+    env.GOOGLE_CLIENT_SECRET?.trim() ||
+    env.PAYSTACK_SECRET_KEY?.trim() ||
+    env.ADMIN_PASSCODE?.trim();
+  if (fallbackSource) {
+    return sha256Hex(`nexaday_hmac_fallback:${fallbackSource}`);
   }
   if (!ephemeralSecret) {
     ephemeralSecret = crypto.randomBytes(32).toString('hex');
@@ -26,19 +34,75 @@ export function generateToken(bytes = 32): string {
   return crypto.randomBytes(bytes).toString('base64url');
 }
 
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+const PBKDF2_ITERATIONS = 100_000;
+
 export async function hashPassword(password: string): Promise<string> {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = await new Promise<Buffer>((resolve, reject) => {
-    crypto.scrypt(password, salt, 64, (err, key) => {
-      if (err) reject(err);
-      else resolve(key);
-    });
-  });
-  return `scrypt:${salt}:${derived.toString('hex')}`;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt,
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2:${PBKDF2_ITERATIONS}:${bytesToHex(salt)}:${bytesToHex(new Uint8Array(derivedBits))}`;
 }
 
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split(':');
+  if (parts[0] === 'pbkdf2' && parts.length === 4) {
+    const iterations = Number.parseInt(parts[1], 10);
+    const saltHex = parts[2];
+    const hashHex = parts[3];
+    if (!Number.isFinite(iterations) || iterations < 1000 || iterations > 100_000) {
+      return false;
+    }
+    const salt = hexToBytes(saltHex);
+    const expected = hexToBytes(hashHex);
+    const keyMaterial = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const derivedBits = await crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt,
+        iterations,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      expected.length * 8
+    );
+    const derived = new Uint8Array(derivedBits);
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  }
+
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
   const [, salt, hexKey] = parts;
   const derived = await new Promise<Buffer>((resolve, reject) => {
@@ -119,35 +183,44 @@ export function renderOAuthCallbackHtml(
     ? 'Sign-in successful. Returning to NexaDay...'
     : 'Google sign-in could not be completed. Returning to NexaDay...';
 
+  const fallbackHref = result.ok
+    ? result.redirectPath || '/app'
+    : `/auth?error=${encodeURIComponent(result.error || 'oauth_failed')}`;
+
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>NexaDay Sign-In</title>
     <style>
-      body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #F8FAFC; color: #101828; }
-      p { font-size: 14px; font-weight: 500; }
+      body { font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #F8FAFC; color: #101828; }
+      p { font-size: 14px; font-weight: 500; margin: 0; }
+      a { font-size: 13px; font-weight: 600; color: #2563EB; text-decoration: none; }
     </style>
   </head>
   <body>
     <p>${statusText}</p>
+    <a href="${fallbackHref}">Continue to NexaDay</a>
     <script>
       (function () {
         var result = ${safeJson};
         var msg = result.ok
           ? { type: 'NEXADAY_OAUTH_SUCCESS', payload: result }
           : { type: 'NEXADAY_OAUTH_ERROR', error: result.error, message: result.message };
-        if (window.opener) {
+        if (window.opener && !window.opener.closed) {
           try {
             window.opener.postMessage(msg, window.location.origin);
           } catch (e) {
             window.opener.postMessage(msg, '*');
           }
           window.close();
-        } else if (result.ok) {
-          window.location.replace(result.redirectPath || '/app');
+          setTimeout(function () {
+            if (!window.closed) {
+              window.location.replace(${JSON.stringify(fallbackHref)});
+            }
+          }, 500);
         } else {
-          window.location.replace('/auth?error=' + encodeURIComponent(result.error || 'oauth_failed'));
+          window.location.replace(${JSON.stringify(fallbackHref)});
         }
       })();
     </script>
@@ -302,17 +375,20 @@ export function buildCookieHeader(
   name: string,
   value: string,
   maxAgeSeconds: number,
-  options: {partitioned?: boolean} = {partitioned: true}
+  request?: Request
 ): string {
+  const isCrossSiteIframe =
+    request?.headers.get('sec-fetch-site') === 'cross-site' &&
+    request?.headers.get('sec-fetch-dest') !== 'document';
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     `Max-Age=${maxAgeSeconds}`,
     'HttpOnly',
     'Secure',
-    'SameSite=None',
+    isCrossSiteIframe ? 'SameSite=None' : 'SameSite=Lax',
   ];
-  if (options.partitioned) {
+  if (isCrossSiteIframe) {
     parts.push('Partitioned');
   }
   return parts.join('; ');
