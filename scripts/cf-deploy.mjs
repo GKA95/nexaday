@@ -1,4 +1,7 @@
 import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const RUNTIME_SECRET_KEYS = [
   'ADMIN_PASSCODE',
@@ -36,15 +39,44 @@ function runWrangler(args, stdinText) {
   });
 }
 
-const deployResult = runWrangler(['deploy']);
-if (deployResult.status !== 0) {
-  process.exit(deployResult.status ?? 1);
-}
-
 const deleteNames = cleanSecretValue(process.env.DELETE_SECRETS)
   .split(',')
   .map((s) => s.trim())
   .filter((s) => /^[A-Z0-9_]+$/i.test(s));
+
+const deleteSet = new Set(deleteNames);
+const secretsMap = {};
+for (const key of RUNTIME_SECRET_KEYS) {
+  if (deleteSet.has(key)) continue;
+  const value = cleanSecretValue(process.env[key]);
+  if (value) {
+    secretsMap[key] = value;
+  }
+}
+
+const secretKeys = Object.keys(secretsMap);
+let secretsFilePath = null;
+
+try {
+  const deployArgs = ['deploy'];
+  if (secretKeys.length > 0) {
+    secretsFilePath = path.join(os.tmpdir(), `nexaday-cf-secrets-${process.pid}.json`);
+    fs.writeFileSync(secretsFilePath, JSON.stringify(secretsMap), {mode: 0o600});
+    deployArgs.push('--secrets-file', secretsFilePath);
+    console.log(
+      `Deploying Worker with ${secretKeys.length} runtime secret(s): ${secretKeys.join(', ')}`
+    );
+  }
+
+  const deployResult = runWrangler(deployArgs);
+  if (deployResult.status !== 0) {
+    process.exit(deployResult.status ?? 1);
+  }
+} finally {
+  if (secretsFilePath && fs.existsSync(secretsFilePath)) {
+    fs.rmSync(secretsFilePath, {force: true});
+  }
+}
 
 if (deleteNames.length > 0) {
   const deletePayload = {
@@ -55,29 +87,6 @@ if (deleteNames.length > 0) {
   if (deleteResult.status !== 0) {
     console.error('Failed to delete requested secrets.');
     process.exit(deleteResult.status ?? 1);
-  }
-}
-
-const secretsToSync = [];
-for (const key of RUNTIME_SECRET_KEYS) {
-  const value = cleanSecretValue(process.env[key]);
-  if (value && !deleteNames.includes(key)) {
-    secretsToSync.push([key, value]);
-  }
-}
-
-if (secretsToSync.length === 0) {
-  console.log('NexaDay deploy complete.');
-  process.exit(0);
-}
-
-console.log(`Syncing ${secretsToSync.length} runtime secret(s) to Cloudflare Worker...`);
-for (const [key, value] of secretsToSync) {
-  console.log(`Uploading secret: ${key}`);
-  const secretResult = runWrangler(['secret', 'put', key], value);
-  if (secretResult.status !== 0) {
-    console.error(`Failed to sync secret ${key}.`);
-    process.exit(secretResult.status ?? 1);
   }
 }
 
