@@ -11,16 +11,17 @@ import {
 import type {AuthedRequest} from '../middleware.ts';
 import {requireAdminRole, requireAuth} from '../middleware.ts';
 import {
+  cleanSecretValue,
   generateId,
   generateToken,
-  generateTotpCode,
-  generateTotpSecret,
   hashPassword,
+  rateLimit,
   sanitizeRichHtml,
   setSessionCookie,
   sha256Hex,
+  timingSafeStringEqual,
   verifyPassword,
-  verifyTotpCode,
+  verifySameOriginMutation,
 } from '../security.ts';
 
 export const adminRouter = Router();
@@ -31,27 +32,29 @@ adminRouter.get('/bootstrap-status', (_req, res) => {
   const countRow = db
     .prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'super_admin'")
     .get() as {cnt: number};
-  const hasEnvPasscode = Boolean(
-    process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0
-  );
+  const hasEnvPasscode = cleanSecretValue(process.env.ADMIN_PASSCODE).length > 0;
   res.json({
     hasSuperAdmin: countRow.cnt > 0,
     hasEnvPasscode,
+    mfaEnabled: false,
   });
 });
 
-// First-run atomic super admin bootstrap (locks immediately once claimed)
-adminRouter.post('/bootstrap', async (req, res) => {
+// First-run atomic super admin bootstrap (no TOTP MFA; locks immediately once claimed)
+adminRouter.post('/bootstrap', rateLimit(10, 60_000), async (req, res) => {
+  if (!verifySameOriginMutation(req)) {
+    return res.status(403).json({error: 'CSRF_REJECTED', message: 'Invalid request origin.'});
+  }
   const schema = z.object({
     email: z.string().email(),
     displayName: z.string().min(2).max(80),
-    password: z.string().min(10).max(128),
+    password: z.string().min(8).max(128),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
       error: 'INVALID_INPUT',
-      message: 'Valid email, display name, and password (10+ characters) required.',
+      message: 'Valid email, display name, and secret/password (8+ characters) required.',
     });
   }
 
@@ -69,7 +72,6 @@ adminRouter.post('/bootstrap', async (req, res) => {
   const now = new Date().toISOString();
   const normEmail = normalizeEmail(parsed.data.email);
   const passwordHash = await hashPassword(parsed.data.password);
-  const totpSecret = generateTotpSecret();
   const userId = generateId('adm');
 
   db.exec('BEGIN IMMEDIATE');
@@ -90,8 +92,8 @@ adminRouter.post('/bootstrap', async (req, res) => {
 
     db.prepare(`
       INSERT INTO admin_credentials (id, user_id, password_hash, totp_secret, totp_enabled, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 1, ?, ?)
-    `).run(generateId('acrd'), userId, passwordHash, totpSecret, now, now);
+      VALUES (?, ?, ?, '', 0, ?, ?)
+    `).run(generateId('acrd'), userId, passwordHash, now, now);
 
     db.exec('COMMIT');
   } catch (err) {
@@ -99,52 +101,95 @@ adminRouter.post('/bootstrap', async (req, res) => {
     throw err;
   }
 
-  writeAuditLog(userId, 'SUPER_ADMIN_BOOTSTRAPPED', 'users', userId, 'Initial setup');
+  writeAuditLog(userId, 'SUPER_ADMIN_BOOTSTRAPPED', 'users', userId, 'Initial setup (no MFA)');
 
-  res.status(201).json({
-    ok: true,
-    totpSecret,
-    otpauthUri: `otpauth://totp/NexaDay:${encodeURIComponent(parsed.data.email)}?secret=${totpSecret}&issuer=NexaDay`,
-    currentVerificationCodeHint: generateTotpCode(totpSecret),
-  });
+  res.status(201).json({ok: true});
 });
 
-// Admin MFA login
-adminRouter.post('/login', async (req, res) => {
+// Admin login (MFA/TOTP disabled; supports live-synced ADMIN_PASSCODE secret and/or DB secret)
+adminRouter.post('/login', rateLimit(15, 60_000), async (req, res) => {
+  if (!verifySameOriginMutation(req)) {
+    return res.status(403).json({error: 'CSRF_REJECTED', message: 'Invalid request origin.'});
+  }
   const schema = z.object({
-    email: z.string().email(),
-    password: z.string().min(1),
-    totpCode: z.string().optional(),
+    email: z.string().trim().optional(),
+    password: z.string().min(1, 'Admin secret or password is required.').max(256),
   });
   const parsed = schema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+  if (!parsed.success) {
+    return res.status(400).json({error: 'INVALID_INPUT', message: 'Enter your admin secret.'});
+  }
 
   const db = getDb();
-  const norm = normalizeEmail(parsed.data.email);
-  const user = db
-    .prepare("SELECT * FROM users WHERE normalized_email = ? AND role != 'customer'")
-    .get(norm) as UserRow | undefined;
+  const rawEmail = parsed.data.email?.trim() || '';
+  const hasValidEmail = z.string().email().safeParse(rawEmail).success;
+  const norm = hasValidEmail ? normalizeEmail(rawEmail) : '';
 
-  // Support configured ADMIN_PASSCODE override if present in env
-  const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-  if (!user && envPasscode && parsed.data.password === envPasscode) {
-    // Allow provisioned env passcode login when no admin row exists yet or matched
-    const firstAdmin = db
+  let user = norm
+    ? (db
+        .prepare("SELECT * FROM users WHERE normalized_email = ? AND role != 'customer'")
+        .get(norm) as UserRow | undefined)
+    : undefined;
+
+  const envPasscode = cleanSecretValue(process.env.ADMIN_PASSCODE);
+  const envMatch = Boolean(envPasscode && timingSafeStringEqual(parsed.data.password, envPasscode));
+
+  if (envMatch) {
+    if (!user) {
+      user = db
+        .prepare("SELECT * FROM users WHERE role = 'super_admin' LIMIT 1")
+        .get() as UserRow | undefined;
+    }
+
+    // Auto-provision super_admin on first login using the live-synced ADMIN_PASSCODE secret
+    if (!user) {
+      const now = new Date().toISOString();
+      const adminEmail = hasValidEmail ? rawEmail : 'admin@nexaday.app';
+      const normAdminEmail = normalizeEmail(adminEmail);
+      const userId = generateId('adm');
+      const passwordHash = await hashPassword(generateToken(32));
+
+      db.prepare(`
+        INSERT INTO users (
+          id, email, normalized_email, display_name, role, onboarding_completed, created_at, updated_at
+        ) VALUES (?, ?, ?, 'Super Admin', 'super_admin', 1, ?, ?)
+      `).run(userId, adminEmail, normAdminEmail, now, now);
+
+      db.prepare(`
+        INSERT INTO admin_credentials (id, user_id, password_hash, totp_secret, totp_enabled, created_at, updated_at)
+        VALUES (?, ?, ?, '', 0, ?, ?)
+      `).run(generateId('acrd'), userId, passwordHash, now, now);
+
+      user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as unknown as UserRow;
+      writeAuditLog(userId, 'SUPER_ADMIN_AUTO_PROVISIONED', 'users', userId, 'Synced ADMIN_PASSCODE login');
+    }
+
+    const token = generateToken(32);
+    const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
+    db.prepare(
+      'INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(generateId('ses'), user.id, sha256Hex(token), 'Admin Console (Secret Sync)', expiresAt, new Date().toISOString());
+
+    setSessionCookie(res, token, 8 * 3600);
+    writeAuditLog(user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'Synced ADMIN_PASSCODE login');
+    return res.json({
+      ok: true,
+      token,
+      user: {id: user.id, email: user.email, role: user.role, displayName: user.display_name},
+    });
+  }
+
+  if (!user && !rawEmail) {
+    user = db
       .prepare("SELECT * FROM users WHERE role = 'super_admin' LIMIT 1")
       .get() as UserRow | undefined;
-    if (firstAdmin) {
-      const token = generateToken(32);
-      const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
-      db.prepare(
-        'INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(generateId('ses'), firstAdmin.id, sha256Hex(token), 'Admin Console', expiresAt, new Date().toISOString());
-      setSessionCookie(res, token, 8 * 3600);
-      return res.json({ok: true, token, user: {id: firstAdmin.id, email: firstAdmin.email, role: firstAdmin.role, displayName: firstAdmin.display_name}});
-    }
   }
 
   if (!user) {
-    return res.status(401).json({error: 'INVALID_CREDENTIALS', message: 'Invalid administrator credentials.'});
+    return res.status(401).json({
+      error: 'INVALID_CREDENTIALS',
+      message: 'Invalid administrator credentials or secret.',
+    });
   }
 
   const cred = db
@@ -152,32 +197,25 @@ adminRouter.post('/login', async (req, res) => {
     .get(user.id) as {password_hash: string; totp_secret: string; totp_enabled: number} | undefined;
 
   if (!cred) {
-    return res.status(401).json({error: 'INVALID_CREDENTIALS'});
-  }
-
-  const envMatch = Boolean(envPasscode && parsed.data.password === envPasscode);
-  const passMatch = envMatch || (await verifyPassword(parsed.data.password, cred.password_hash));
-  if (!passMatch) {
     return res.status(401).json({error: 'INVALID_CREDENTIALS', message: 'Invalid administrator credentials.'});
   }
 
-  if (cred.totp_enabled === 1 && !envMatch) {
-    if (!parsed.data.totpCode || !verifyTotpCode(cred.totp_secret, parsed.data.totpCode)) {
-      return res.status(401).json({
-        error: 'MFA_REQUIRED',
-        message: 'Valid 6-digit authenticator TOTP code required.',
-      });
-    }
+  const passMatch = await verifyPassword(parsed.data.password, cred.password_hash);
+  if (!passMatch) {
+    return res.status(401).json({
+      error: 'INVALID_CREDENTIALS',
+      message: 'Invalid administrator credentials or secret.',
+    });
   }
 
   const token = generateToken(32);
   const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
   db.prepare(
     'INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(generateId('ses'), user.id, sha256Hex(token), 'Admin Console MFA', expiresAt, new Date().toISOString());
+  ).run(generateId('ses'), user.id, sha256Hex(token), 'Admin Console', expiresAt, new Date().toISOString());
 
   setSessionCookie(res, token, 8 * 3600);
-  writeAuditLog(user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'MFA verified login');
+  writeAuditLog(user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'Password login (MFA disabled)');
   res.json({
     ok: true,
     token,
@@ -188,6 +226,99 @@ adminRouter.post('/login', async (req, res) => {
 // Require authenticated admin role for all routes below
 adminRouter.use(requireAuth);
 adminRouter.use(requireAdminRole);
+
+adminRouter.get('/security-status', (req: AuthedRequest, res) => {
+  const db = getDb();
+  const hasEnvPasscode = cleanSecretValue(process.env.ADMIN_PASSCODE).length > 0;
+  const cred = db
+    .prepare('SELECT id FROM admin_credentials WHERE user_id = ?')
+    .get(req.user!.id) as {id: string} | undefined;
+  res.json({
+    adminEmail: req.user!.email,
+    role: req.user!.role,
+    hasEnvPasscode,
+    hasDbSecret: Boolean(cred),
+    mfaEnabled: false,
+  });
+});
+
+adminRouter.post('/credentials', async (req: AuthedRequest, res) => {
+  if (req.user!.role !== 'super_admin') {
+    return res.status(403).json({error: 'FORBIDDEN', message: 'Only Super Admin may update access credentials.'});
+  }
+  const schema = z.object({
+    currentSecret: z.string().min(1, 'Current admin secret or password is required.'),
+    newEmail: z.string().email().optional(),
+    newSecret: z.string().min(8, 'New admin secret must be at least 8 characters.').max(128).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'INVALID_INPUT',
+      message: parsed.error.issues[0]?.message || 'Check your inputs.',
+    });
+  }
+
+  const db = getDb();
+  const cred = db
+    .prepare('SELECT * FROM admin_credentials WHERE user_id = ?')
+    .get(req.user!.id) as {id: string; password_hash: string} | undefined;
+
+  const envPasscode = cleanSecretValue(process.env.ADMIN_PASSCODE);
+  const matchesEnv = Boolean(
+    envPasscode && timingSafeStringEqual(parsed.data.currentSecret, envPasscode)
+  );
+  const matchesDb = cred
+    ? await verifyPassword(parsed.data.currentSecret, cred.password_hash)
+    : false;
+
+  if (!matchesEnv && !matchesDb) {
+    return res.status(401).json({
+      error: 'INVALID_CREDENTIALS',
+      message: 'Current secret or password did not match.',
+    });
+  }
+
+  const now = new Date().toISOString();
+  let updatedEmail = req.user!.email;
+
+  if (parsed.data.newEmail) {
+    const cleanEmail = parsed.data.newEmail.trim();
+    const norm = normalizeEmail(cleanEmail);
+    const conflict = db
+      .prepare('SELECT id FROM users WHERE normalized_email = ? AND id != ?')
+      .get(norm, req.user!.id) as {id: string} | undefined;
+    if (conflict) {
+      return res.status(409).json({
+        error: 'EMAIL_IN_USE',
+        message: 'Another account already uses that email address.',
+      });
+    }
+    db.prepare('UPDATE users SET email = ?, normalized_email = ?, updated_at = ? WHERE id = ?').run(
+      cleanEmail,
+      norm,
+      now,
+      req.user!.id
+    );
+    updatedEmail = cleanEmail;
+  }
+
+  if (parsed.data.newSecret) {
+    const nextHash = await hashPassword(parsed.data.newSecret);
+    if (cred) {
+      db.prepare(
+        "UPDATE admin_credentials SET password_hash = ?, totp_secret = '', totp_enabled = 0, updated_at = ? WHERE user_id = ?"
+      ).run(nextHash, now, req.user!.id);
+    } else {
+      db.prepare(
+        "INSERT INTO admin_credentials (id, user_id, password_hash, totp_secret, totp_enabled, created_at, updated_at) VALUES (?, ?, ?, '', 0, ?, ?)"
+      ).run(generateId('acrd'), req.user!.id, nextHash, now, now);
+    }
+  }
+
+  writeAuditLog(req.user!.id, 'ADMIN_CREDENTIALS_UPDATED', 'admin_credentials', req.user!.id, 'Admin secret/email updated');
+  res.json({ok: true, email: updatedEmail});
+});
 
 adminRouter.get('/overview', async (_req, res) => {
   const db = getDb();

@@ -3,7 +3,7 @@ import {Link, useLocation} from 'react-router-dom';
 import {Menu, Moon, Sun, X} from 'lucide-react';
 import {useAppStore} from '../store/useAppStore';
 import {BrandLogo} from './BrandLogo';
-import {PWAInstallButton} from './PWAInstallButton';
+import {OfflineIndicator, PWAInstallButton} from './PWAInstallButton';
 
 export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -106,6 +106,23 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
                 {item.label}
               </Link>
             ))}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              {[
+                {to: '/about', label: 'About NexaDay'},
+                {to: '/contact', label: 'Contact Us'},
+                {to: '/privacy', label: 'Privacy Policy'},
+                {to: '/terms', label: 'Terms of Service'},
+              ].map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
             <div className="pt-2 flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
@@ -191,6 +208,7 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
           </div>
         </div>
       </footer>
+      <OfflineIndicator />
     </div>
   );
 };

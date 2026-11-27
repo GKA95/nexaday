@@ -30,7 +30,7 @@ export default defineConfig(() => {
           background_color: '#0B1220',
           display: 'standalone',
           orientation: 'portrait-primary',
-          start_url: '/app',
+          start_url: '/',
           scope: '/',
           categories: ['productivity', 'business', 'education'],
           icons: [
@@ -55,6 +55,13 @@ export default defineConfig(() => {
           ],
           shortcuts: [
             {
+              name: "Today's Focus & Dashboard",
+              short_name: 'Home',
+              description: 'Open your daily focus, streak tracker, and workspace summary',
+              url: '/app',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
               name: 'Capture Idea',
               short_name: 'Idea',
               description: 'Instantly capture a spontaneous idea into Idea Vault',
@@ -69,10 +76,38 @@ export default defineConfig(() => {
               icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
             },
             {
+              name: 'Daily Planner & Calendar',
+              short_name: 'Planner',
+              description: 'Plan time blocks and review calendar schedule',
+              url: '/app/planner',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
               name: 'Focus Timer',
               short_name: 'Focus',
               description: 'Start a focused Pomodoro session',
               url: '/app/focus',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
+              name: 'Habits & Goals',
+              short_name: 'Habits',
+              description: 'Track daily habits and milestone goals',
+              url: '/app/habits',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
+              name: 'Notes & Journal',
+              short_name: 'Notes',
+              description: 'Write notes and daily reflections',
+              url: '/app/notes',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
+              name: 'NexaDay AI Assistant',
+              short_name: 'NexaDay AI',
+              description: 'Brainstorm ideas and prioritize your day with AI',
+              url: '/app/ai',
               icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
             },
           ],

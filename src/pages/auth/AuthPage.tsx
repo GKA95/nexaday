@@ -42,6 +42,7 @@ export const AuthPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const mode = searchParams.get('mode') === 'trial' ? 'trial' : 'login';
   const urlErrorCode = searchParams.get('error');
+  const urlReason = searchParams.get('reason');
 
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -55,7 +56,11 @@ export const AuthPage: React.FC = () => {
   const [googlePending, setGooglePending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(() =>
-    urlErrorCode ? OAUTH_ERROR_MESSAGES[urlErrorCode] || 'Sign-in failed. Please try again.' : null
+    urlReason
+      ? urlReason
+      : urlErrorCode
+        ? OAUTH_ERROR_MESSAGES[urlErrorCode] || 'Sign-in failed. Please try again.'
+        : null
   );
 
   const popupTimerRef = useRef<number | null>(null);
@@ -76,10 +81,12 @@ export const AuthPage: React.FC = () => {
   }, [loadGoogleAuthUrl]);
 
   useEffect(() => {
-    if (urlErrorCode) {
+    if (urlReason) {
+      setError(urlReason);
+    } else if (urlErrorCode) {
       setError(OAUTH_ERROR_MESSAGES[urlErrorCode] || 'Google sign-in failed. Please try again.');
     }
-  }, [urlErrorCode]);
+  }, [urlErrorCode, urlReason]);
 
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
@@ -153,17 +160,24 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const handleGoogleSignIn = () => {
+  const handleGoogleSignIn = async () => {
     setError(null);
     if (!googleConfigured || !googleUrl) {
-      setError('Google Sign-In is currently unavailable. Please use email and password below.');
+      setError('Google Sign-In is currently unavailable. Check /diagnostics or use email and password above.');
       return;
     }
 
-    // Standard full-page redirect when top-level (e.g. production Cloudflare domain);
-    // popup + postMessage when embedded inside an iframe preview.
     if (window.self === window.top) {
       setGooglePending(true);
+      try {
+        const fresh = await apiFetch<{configured: boolean; url?: string}>('/api/auth/google/url');
+        if (fresh.configured && fresh.url) {
+          window.location.assign(fresh.url);
+          return;
+        }
+      } catch {
+        // Fallback to preloaded Google auth URL if transient fetch fails
+      }
       window.location.assign(googleUrl);
       return;
     }
@@ -216,11 +230,11 @@ export const AuthPage: React.FC = () => {
         return;
       }
       if (password.length < 6 || password.length > 8) {
-        setError('Password must be between 6 and 8 characters.');
+        setError('Password must be 6 to 8 characters maximum.');
         return;
       }
       if (password !== confirmPassword) {
-        setError('Passwords do not match.');
+        setError('Password and confirmation password must match.');
         return;
       }
     } else {
@@ -292,29 +306,13 @@ export const AuthPage: React.FC = () => {
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400">
             {mode === 'login'
-              ? 'Welcome back. Sign in to access your workspace.'
-              : 'Start your 7-day free trial. No card required.'}
+              ? 'Enter your email and password below to sign in to your workspace.'
+              : 'Fresh account registration requires full name, email, password (max 8 characters), and confirmation.'}
           </p>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 sm:p-7 shadow-xs space-y-5">
-          {/* Primary Google Sign-In at the top */}
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={googlePending || googleConfigured === null}
-            className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-[#101828] dark:text-white flex items-center justify-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 transition-colors"
-          >
-            <GoogleGlyph />
-            <span>{googlePending ? 'Redirecting to Google...' : 'Continue with Google'}</span>
-          </button>
-
-          <div className="relative flex items-center">
-            <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-            <span className="shrink mx-3 text-xs text-slate-400">or</span>
-            <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-          </div>
-
+          {/* 1. Prominent Sign-In / Registration Form at the Top */}
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'trial' && (
               <div>
@@ -366,11 +364,11 @@ export const AuthPage: React.FC = () => {
                 >
                   Password
                 </label>
-                {mode === 'trial' && (
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                    6–8 characters ({password.length}/8)
-                  </span>
-                )}
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  {mode === 'trial'
+                    ? `6–8 chars max (${password.length}/8)`
+                    : 'Max 8 characters'}
+                </span>
               </div>
               <div className="relative">
                 <input
@@ -382,7 +380,7 @@ export const AuthPage: React.FC = () => {
                   autoComplete={mode === 'trial' ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value.slice(0, 8))}
-                  placeholder={mode === 'trial' ? 'Max 8 characters' : 'Enter your password'}
+                  placeholder={mode === 'trial' ? '6 to 8 characters max' : 'Enter password (max 8 chars)'}
                   className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3.5 pr-11 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 />
                 <button
@@ -398,12 +396,17 @@ export const AuthPage: React.FC = () => {
 
             {mode === 'trial' && (
               <div>
-                <label
-                  htmlFor="auth-confirm-password"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-                >
-                  Confirm password
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="auth-confirm-password"
+                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Confirm password
+                  </label>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Must match password
+                  </span>
+                </div>
                 <div className="relative">
                   <input
                     id="auth-confirm-password"
@@ -414,7 +417,7 @@ export const AuthPage: React.FC = () => {
                     autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value.slice(0, 8))}
-                    placeholder="Re-enter password"
+                    placeholder="Re-enter password (max 8 chars)"
                     className={`w-full min-h-[42px] rounded-xl border bg-white dark:bg-slate-900 pl-3.5 pr-11 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
                       passwordsMismatch
                         ? 'border-red-400 dark:border-red-700'
@@ -441,9 +444,17 @@ export const AuthPage: React.FC = () => {
             )}
 
             {error && (
-              <p className="text-xs font-medium text-[#DC2626] bg-red-50 dark:bg-red-950/40 px-3 py-2 rounded-xl">
-                {error}
-              </p>
+              <div className="text-xs font-medium text-[#DC2626] bg-red-50 dark:bg-red-950/40 px-3 py-2.5 rounded-xl space-y-1.5">
+                <p>{error}</p>
+                {(urlErrorCode || googleConfigured === false || /google|oauth|redirect_uri/i.test(error)) && (
+                  <Link
+                    to="/diagnostics"
+                    className="inline-flex items-center gap-1 underline font-semibold text-[#2563EB] dark:text-blue-400"
+                  >
+                    Open OAuth & Environment Diagnostics
+                  </Link>
+                )}
+              </div>
             )}
 
             <button
@@ -458,37 +469,44 @@ export const AuthPage: React.FC = () => {
                     : 'Creating account...'
                   : mode === 'login'
                     ? 'Sign in'
-                    : 'Start with a free trial'}
+                    : 'Create account & start free trial'}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
-          <p className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center text-xs text-slate-600 dark:text-slate-400">
-            {mode === 'login' ? (
-              <>
-                Don&apos;t have an account?{' '}
-                <button
-                  type="button"
-                  onClick={() => switchMode('trial')}
-                  className="font-semibold text-[#2563EB] hover:underline"
-                >
-                  Start with a free trial
-                </button>
-              </>
-            ) : (
-              <>
-                Already have an account?{' '}
-                <button
-                  type="button"
-                  onClick={() => switchMode('login')}
-                  className="font-semibold text-[#2563EB] hover:underline"
-                >
-                  Sign in
-                </button>
-              </>
-            )}
-          </p>
+          {/* 2. Google OAuth Divider & Button */}
+          <div className="relative flex items-center">
+            <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+            <span className="shrink mx-3 text-xs text-slate-400">or</span>
+            <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={googlePending || googleConfigured === null}
+            className="w-full min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-[#101828] dark:text-white flex items-center justify-center gap-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 transition-colors"
+          >
+            <GoogleGlyph />
+            <span>{googlePending ? 'Redirecting to Google...' : 'Continue with Google'}</span>
+          </button>
+
+          {/* 3. Secondary Call-to-Action Below the Google OAuth Button */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-center space-y-2">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {mode === 'login'
+                ? 'New to NexaDay? Create a fresh account with password confirmation (8 chars max).'
+                : 'Already registered with an email and password?'}
+            </p>
+            <button
+              type="button"
+              onClick={() => switchMode(mode === 'login' ? 'trial' : 'login')}
+              className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#2563EB] hover:bg-blue-50/70 dark:hover:bg-blue-950/30 transition-colors"
+            >
+              {mode === 'login' ? 'Start with a free trial' : 'Sign in to your account'}
+            </button>
+          </div>
         </div>
 
         <p className="text-center text-xs text-slate-500 dark:text-slate-400">

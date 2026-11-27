@@ -2,17 +2,23 @@ import React, {useEffect, useState} from 'react';
 import {
   Activity,
   Bot,
+  Copy,
   CreditCard,
+  Eye,
+  EyeOff,
   FileText,
   HelpCircle,
   KeyRound,
+  Lock,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Tag,
   Users,
 } from 'lucide-react';
 import {BrandLogo} from '../../components/BrandLogo';
 import {apiFetch, setMemoryAuthToken} from '../../lib/api';
+import {DiagnosticsPanel} from '../public/DiagnosticsPage';
 
 type AdminTab =
   | 'overview'
@@ -24,11 +30,14 @@ type AdminTab =
   | 'coupons'
   | 'cms'
   | 'support'
+  | 'diagnostics'
+  | 'security'
   | 'audit';
 
 interface BootstrapStatus {
   hasSuperAdmin: boolean;
   hasEnvPasscode: boolean;
+  mfaEnabled?: boolean;
 }
 
 export const AdminConsolePage: React.FC = () => {
@@ -36,6 +45,7 @@ export const AdminConsolePage: React.FC = () => {
   const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus>({
     hasSuperAdmin: true,
     hasEnvPasscode: false,
+    mfaEnabled: false,
   });
   const [adminUser, setAdminUser] = useState<{
     id: string;
@@ -44,21 +54,31 @@ export const AdminConsolePage: React.FC = () => {
     displayName: string;
   } | null>(null);
 
-  // First-run bootstrap state
+  // First-run bootstrap state (no MFA/TOTP)
   const [setupEmail, setSetupEmail] = useState('');
   const [setupName, setSetupName] = useState('');
   const [setupPassword, setSetupPassword] = useState('');
-  const [totpProvisioned, setTotpProvisioned] = useState<{
-    totpSecret: string;
-    otpauthUri: string;
-    currentVerificationCodeHint: string;
-  } | null>(null);
+  const [bootstrapSuccess, setBootstrapSuccess] = useState(false);
 
-  // Login MFA state
+  // Login state (password or synced ADMIN_PASSCODE secret, no TOTP)
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
-  const [totpCode, setTotpCode] = useState('');
+  const [showLoginSecret, setShowLoginSecret] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  // Security & secret management state
+  const [securityStatus, setSecurityStatus] = useState<{
+    adminEmail: string;
+    role: string;
+    hasEnvPasscode: boolean;
+    hasDbSecret: boolean;
+    mfaEnabled: boolean;
+  } | null>(null);
+  const [currentSecret, setCurrentSecret] = useState('');
+  const [nextAdminEmail, setNextAdminEmail] = useState('');
+  const [nextAdminSecret, setNextAdminSecret] = useState('');
+  const [confirmAdminSecret, setConfirmAdminSecret] = useState('');
+  const [copiedPortalUrl, setCopiedPortalUrl] = useState(false);
 
   // Dashboard tabs & data
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -123,6 +143,16 @@ export const AdminConsolePage: React.FC = () => {
     } else if (targetTab === 'support') {
       const d = await apiFetch<{tickets: any[]}>('/api/admin/support');
       setTickets(d.tickets);
+    } else if (targetTab === 'security') {
+      const st = await apiFetch<{
+        adminEmail: string;
+        role: string;
+        hasEnvPasscode: boolean;
+        hasDbSecret: boolean;
+        mfaEnabled: boolean;
+      }>('/api/admin/security-status');
+      setSecurityStatus(st);
+      setNextAdminEmail(st.adminEmail);
     } else if (targetTab === 'audit') {
       const d = await apiFetch<{logs: any[]}>('/api/admin/audit-logs');
       setAuditLogs(d.logs);
@@ -139,11 +169,7 @@ export const AdminConsolePage: React.FC = () => {
     e.preventDefault();
     setAuthError(null);
     try {
-      const res = await apiFetch<{
-        totpSecret: string;
-        otpauthUri: string;
-        currentVerificationCodeHint: string;
-      }>('/api/admin/bootstrap', {
+      await apiFetch<{ok: boolean}>('/api/admin/bootstrap', {
         method: 'POST',
         body: JSON.stringify({
           email: setupEmail,
@@ -151,11 +177,14 @@ export const AdminConsolePage: React.FC = () => {
           password: setupPassword,
         }),
       });
-      setTotpProvisioned(res);
+      setBootstrapSuccess(true);
       setLoginEmail(setupEmail);
       setLoginPassword(setupPassword);
-      setTotpCode(res.currentVerificationCodeHint);
-      setBootstrapStatus({hasSuperAdmin: true, hasEnvPasscode: bootstrapStatus.hasEnvPasscode});
+      setBootstrapStatus({
+        hasSuperAdmin: true,
+        hasEnvPasscode: bootstrapStatus.hasEnvPasscode,
+        mfaEnabled: false,
+      });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Bootstrap failed.');
     }
@@ -172,9 +201,8 @@ export const AdminConsolePage: React.FC = () => {
       }>('/api/admin/login', {
         method: 'POST',
         body: JSON.stringify({
-          email: loginEmail,
+          email: loginEmail.trim() || undefined,
           password: loginPassword,
-          totpCode,
         }),
       });
       setMemoryAuthToken(res.token);
@@ -193,6 +221,8 @@ export const AdminConsolePage: React.FC = () => {
   }
 
   if (!adminUser) {
+    const showBootstrapForm = !bootstrapStatus.hasSuperAdmin && !bootstrapStatus.hasEnvPasscode;
+
     return (
       <div className="min-h-screen bg-[#0B1220] text-slate-100 flex items-center justify-center px-4 py-10">
         <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#101828] p-7 space-y-6 shadow-2xl">
@@ -201,12 +231,13 @@ export const AdminConsolePage: React.FC = () => {
             <span className="text-xs font-semibold text-blue-400">Operations Console</span>
           </div>
 
-          {!bootstrapStatus.hasSuperAdmin ? (
+          {showBootstrapForm ? (
             <form onSubmit={handleBootstrap} className="space-y-4">
               <div>
-                <h1 className="text-lg font-bold">Initial Super Admin Claim</h1>
+                <h1 className="text-lg font-bold">Initial Super Admin Setup</h1>
                 <p className="text-xs text-slate-400 mt-1">
-                  First-run setup. Once claimed, public bootstrap locks permanently and requires password + TOTP MFA.
+                  First-run setup (MFA/TOTP disabled). Alternatively, configure{' '}
+                  <code>ADMIN_PASSCODE</code> in Cloudflare Secrets to sign in directly anytime.
                 </p>
               </div>
               <input
@@ -229,8 +260,8 @@ export const AdminConsolePage: React.FC = () => {
                 type="password"
                 value={setupPassword}
                 onChange={(e) => setSetupPassword(e.target.value)}
-                placeholder="Strong Passphrase (10+ chars)"
-                minLength={10}
+                placeholder="Admin Secret / Passphrase (8+ chars)"
+                minLength={8}
                 className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
                 required
               />
@@ -239,7 +270,7 @@ export const AdminConsolePage: React.FC = () => {
                 type="submit"
                 className="w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-semibold"
               >
-                Provision Super Admin & Generate TOTP
+                Create Super Admin Account
               </button>
             </form>
           ) : (
@@ -247,56 +278,65 @@ export const AdminConsolePage: React.FC = () => {
               <div>
                 <h1 className="text-lg font-bold flex items-center gap-2">
                   <KeyRound className="w-5 h-5 text-blue-400" />
-                  <span>Super Admin MFA Sign In</span>
+                  <span>Super Admin Sign In</span>
                 </h1>
                 <p className="text-xs text-slate-400 mt-1">
-                  Separate administrative credential + 6-digit TOTP authenticator verification required.
+                  {bootstrapStatus.hasEnvPasscode
+                    ? 'Environment secret (ADMIN_PASSCODE) is synced. Enter your admin secret below (MFA disabled).'
+                    : 'Sign in with your administrator email and secret/password (MFA disabled).'}
                 </p>
               </div>
 
-              {totpProvisioned && (
-                <div className="rounded-xl border border-emerald-700 bg-emerald-950/40 p-3 text-xs space-y-1">
-                  <div className="font-bold text-emerald-300">
-                    Save Your Authenticator TOTP Secret Now:
-                  </div>
-                  <div className="font-mono break-all text-white">{totpProvisioned.totpSecret}</div>
-                  <div className="text-slate-300">
-                    Current verification code: <strong className="font-mono">{totpProvisioned.currentVerificationCodeHint}</strong>
-                  </div>
+              {bootstrapSuccess && (
+                <div className="rounded-xl border border-emerald-700 bg-emerald-950/40 p-3 text-xs text-emerald-300">
+                  Super Admin account created. Sign in below to enter the management console.
                 </div>
               )}
 
-              <input
-                type="email"
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="Admin Email"
-                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
-                required
-              />
-              <input
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="Admin Password"
-                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
-                required
-              />
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
-                placeholder="6-Digit TOTP Code"
-                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm font-mono tracking-widest"
-              />
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  Admin Email {bootstrapStatus.hasEnvPasscode ? '(optional when using synced secret)' : ''}
+                </label>
+                <input
+                  type="email"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="admin@nexaday.app"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                  required={!bootstrapStatus.hasEnvPasscode}
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  Admin Secret / Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showLoginSecret ? 'text' : 'password'}
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter ADMIN_PASSCODE or admin password"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 pl-3.5 pr-11 text-sm"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginSecret((v) => !v)}
+                    aria-label={showLoginSecret ? 'Hide secret' : 'Show secret'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white"
+                  >
+                    {showLoginSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
               {authError && <p className="text-xs text-red-400">{authError}</p>}
               <button
                 type="submit"
                 className="w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-semibold"
               >
-                Authenticate to Management Console
+                Sign In to Management Console
               </button>
             </form>
           )}
@@ -315,6 +355,8 @@ export const AdminConsolePage: React.FC = () => {
     {id: 'coupons', label: 'Coupons', icon: Tag},
     {id: 'cms', label: 'CMS Content', icon: FileText},
     {id: 'support', label: 'Support Desk', icon: HelpCircle},
+    {id: 'security', label: 'Admin Secret & Access', icon: Lock},
+    {id: 'diagnostics', label: 'OAuth Diagnostics', icon: ShieldCheck},
     {id: 'audit', label: 'Audit Logs', icon: ShieldAlert},
   ];
 
@@ -864,6 +906,149 @@ export const AdminConsolePage: React.FC = () => {
               ))}
             </div>
           )}
+          {/* ADMIN SECRET & ACCESS */}
+          {tab === 'security' && (
+            <div className="space-y-5">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold">Admin Portal Link & Secret Sync Status</h2>
+                    <p className="text-slate-500 mt-0.5">
+                      MFA / TOTP is disabled on Super Admin. Changing <code>ADMIN_PASSCODE</code> in Cloudflare Secrets syncs directly to this login anytime.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const portalUrl = `${window.location.origin}/management`;
+                      await navigator.clipboard.writeText(portalUrl);
+                      setCopiedPortalUrl(true);
+                      setTimeout(() => setCopiedPortalUrl(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{copiedPortalUrl ? 'Copied /management' : 'Copy Admin Link'}</span>
+                  </button>
+                </div>
+
+                {securityStatus && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                      <div className="text-slate-500">Environment Secret (ADMIN_PASSCODE)</div>
+                      <div className="mt-1 font-bold text-sm">
+                        {securityStatus.hasEnvPasscode ? 'Synced & Active' : 'Not Set in Env'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                      <div className="text-slate-500">Database Admin Secret</div>
+                      <div className="mt-1 font-bold text-sm">
+                        {securityStatus.hasDbSecret ? 'Configured (Hashed)' : 'Not Set'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                      <div className="text-slate-500">TOTP / MFA Status</div>
+                      <div className="mt-1 font-bold text-sm text-[#16A34A]">Disabled</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setFeedback(null);
+                  if (nextAdminSecret && nextAdminSecret !== confirmAdminSecret) {
+                    setFeedback('New secret and confirmation do not match.');
+                    return;
+                  }
+                  try {
+                    const res = await apiFetch<{ok: boolean; email: string}>('/api/admin/credentials', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        currentSecret,
+                        newEmail: nextAdminEmail.trim() || undefined,
+                        newSecret: nextAdminSecret || undefined,
+                      }),
+                    });
+                    setCurrentSecret('');
+                    setNextAdminSecret('');
+                    setConfirmAdminSecret('');
+                    setAdminUser((prev) => (prev ? {...prev, email: res.email} : prev));
+                    setFeedback('Super Admin credentials updated and synced to login immediately.');
+                    loadTab('security');
+                  } catch (err) {
+                    setFeedback(err instanceof Error ? err.message : 'Unable to update admin secret.');
+                  }
+                }}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 space-y-4 text-xs"
+              >
+                <div>
+                  <h3 className="text-sm font-bold">Update Synced Admin Email or Secret</h3>
+                  <p className="text-slate-500 mt-0.5">
+                    Update your console secret directly here (synced immediately to database login), or update the{' '}
+                    <code>ADMIN_PASSCODE</code> variable in Cloudflare Workers → Settings → Variables and Secrets anytime.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="font-semibold block">Current Secret or ADMIN_PASSCODE</span>
+                    <input
+                      type="password"
+                      required
+                      value={currentSecret}
+                      onChange={(e) => setCurrentSecret(e.target.value)}
+                      placeholder="Current admin secret"
+                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold block">Super Admin Email</span>
+                    <input
+                      type="email"
+                      value={nextAdminEmail}
+                      onChange={(e) => setNextAdminEmail(e.target.value)}
+                      placeholder="admin@nexaday.app"
+                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold block">New Admin Secret (optional, 8+ chars)</span>
+                    <input
+                      type="password"
+                      minLength={8}
+                      value={nextAdminSecret}
+                      onChange={(e) => setNextAdminSecret(e.target.value)}
+                      placeholder="Enter new admin secret"
+                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold block">Confirm New Secret</span>
+                    <input
+                      type="password"
+                      minLength={8}
+                      value={confirmAdminSecret}
+                      onChange={(e) => setConfirmAdminSecret(e.target.value)}
+                      placeholder="Re-enter new admin secret"
+                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    />
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-semibold"
+                >
+                  Save & Sync Admin Credentials
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* OAUTH DIAGNOSTICS */}
+          {tab === 'diagnostics' && <DiagnosticsPanel />}
         </main>
       </div>
     </div>

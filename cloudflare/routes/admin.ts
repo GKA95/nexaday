@@ -10,16 +10,16 @@ import {
 } from '../lib/exchange.ts';
 import {
   buildCookieHeader,
+  checkRateLimit,
+  cleanSecretValue,
   generateId,
   generateToken,
-  generateTotpCode,
-  generateTotpSecret,
   hashPassword,
   jsonResponse,
   sanitizeRichHtml,
   sha256Hex,
+  timingSafeStringEqual,
   verifyPassword,
-  verifyTotpCode,
 } from '../lib/security.ts';
 
 async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
@@ -41,18 +41,22 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
       .prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'super_admin'")
       .bind()
       .first<{cnt: number}>();
-    const hasEnvPasscode = Boolean(env.ADMIN_PASSCODE && env.ADMIN_PASSCODE.trim().length > 0);
+    const hasEnvPasscode = cleanSecretValue(env.ADMIN_PASSCODE).length > 0;
     return jsonResponse({
       hasSuperAdmin: (countRow?.cnt ?? 0) > 0,
       hasEnvPasscode,
+      mfaEnabled: false,
     });
   }
 
   if (subPath === '/bootstrap' && method === 'POST') {
+    if (!checkRateLimit(request, url.pathname, 10, 60_000)) {
+      return jsonResponse({error: 'RATE_LIMITED', message: 'Too many requests.'}, 429);
+    }
     const schema = z.object({
       email: z.string().email(),
       displayName: z.string().min(2).max(80),
-      password: z.string().min(10).max(128),
+      password: z.string().min(8).max(128),
     });
     const body = await readJsonBody(request);
     const parsed = schema.safeParse(body);
@@ -60,7 +64,7 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
       return jsonResponse(
         {
           error: 'INVALID_INPUT',
-          message: 'Valid email, display name, and password (10+ characters) required.',
+          message: 'Valid email, display name, and secret/password (8+ characters) required.',
         },
         400
       );
@@ -83,7 +87,6 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
     const now = new Date().toISOString();
     const normEmail = normalizeEmail(parsed.data.email);
     const passwordHash = await hashPassword(parsed.data.password);
-    const totpSecret = generateTotpSecret();
     const userId = generateId('adm');
 
     await db.batch([
@@ -97,82 +100,117 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
       db
         .prepare(
           `INSERT INTO admin_credentials (id, user_id, password_hash, totp_secret, totp_enabled, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 1, ?, ?)`
+           VALUES (?, ?, ?, '', 0, ?, ?)`
         )
-        .bind(generateId('acrd'), userId, passwordHash, totpSecret, now, now),
+        .bind(generateId('acrd'), userId, passwordHash, now, now),
     ]);
 
-    await writeAuditLog(db, userId, 'SUPER_ADMIN_BOOTSTRAPPED', 'users', userId, 'Initial setup');
+    await writeAuditLog(db, userId, 'SUPER_ADMIN_BOOTSTRAPPED', 'users', userId, 'Initial setup (no MFA)');
 
-    return jsonResponse(
-      {
-        ok: true,
-        totpSecret,
-        otpauthUri: `otpauth://totp/NexaDay:${encodeURIComponent(parsed.data.email)}?secret=${totpSecret}&issuer=NexaDay`,
-        currentVerificationCodeHint: generateTotpCode(totpSecret),
-      },
-      201
-    );
+    return jsonResponse({ok: true}, 201);
   }
 
   if (subPath === '/login' && method === 'POST') {
+    if (!checkRateLimit(request, url.pathname, 15, 60_000)) {
+      return jsonResponse({error: 'RATE_LIMITED', message: 'Too many login attempts.'}, 429);
+    }
     const schema = z.object({
-      email: z.string().email(),
-      password: z.string().min(1),
-      totpCode: z.string().optional(),
+      email: z.string().trim().optional(),
+      password: z.string().min(1, 'Admin secret or password is required.').max(256),
     });
     const body = await readJsonBody(request);
     const parsed = schema.safeParse(body);
-    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+    if (!parsed.success) {
+      return jsonResponse({error: 'INVALID_INPUT', message: 'Enter your admin secret.'}, 400);
+    }
 
-    const norm = normalizeEmail(parsed.data.email);
-    const user = await db
-      .prepare("SELECT * FROM users WHERE normalized_email = ? AND role != 'customer'")
-      .bind(norm)
-      .first<UserRow>();
+    const rawEmail = parsed.data.email?.trim() || '';
+    const hasValidEmail = z.string().email().safeParse(rawEmail).success;
+    const norm = hasValidEmail ? normalizeEmail(rawEmail) : '';
 
-    const envPasscode = env.ADMIN_PASSCODE?.trim();
-    if (!user && envPasscode && parsed.data.password === envPasscode) {
-      const firstAdmin = await db
+    let user = norm
+      ? await db
+          .prepare("SELECT * FROM users WHERE normalized_email = ? AND role != 'customer'")
+          .bind(norm)
+          .first<UserRow>()
+      : null;
+
+    const envPasscode = cleanSecretValue(env.ADMIN_PASSCODE);
+    const envMatch = Boolean(envPasscode && timingSafeStringEqual(parsed.data.password, envPasscode));
+
+    if (envMatch) {
+      if (!user) {
+        user = await db
+          .prepare("SELECT * FROM users WHERE role = 'super_admin' LIMIT 1")
+          .bind()
+          .first<UserRow>();
+      }
+
+      if (!user) {
+        const now = new Date().toISOString();
+        const adminEmail = hasValidEmail ? rawEmail : 'admin@nexaday.app';
+        const normAdminEmail = normalizeEmail(adminEmail);
+        const userId = generateId('adm');
+        const passwordHash = await hashPassword(generateToken(32));
+
+        await db.batch([
+          db
+            .prepare(
+              `INSERT INTO users (
+                 id, email, normalized_email, display_name, role, onboarding_completed, created_at, updated_at
+               ) VALUES (?, ?, ?, 'Super Admin', 'super_admin', 1, ?, ?)`
+            )
+            .bind(userId, adminEmail, normAdminEmail, now, now),
+          db
+            .prepare(
+              `INSERT INTO admin_credentials (id, user_id, password_hash, totp_secret, totp_enabled, created_at, updated_at)
+               VALUES (?, ?, ?, '', 0, ?, ?)`
+            )
+            .bind(generateId('acrd'), userId, passwordHash, now, now),
+        ]);
+
+        user = (await db.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<UserRow>())!;
+        await writeAuditLog(db, userId, 'SUPER_ADMIN_AUTO_PROVISIONED', 'users', userId, 'Synced ADMIN_PASSCODE login');
+      }
+
+      const token = generateToken(32);
+      const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
+      await db
+        .prepare(
+          'INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        )
+        .bind(
+          generateId('ses'),
+          user.id,
+          sha256Hex(token),
+          'Admin Console (Secret Sync)',
+          expiresAt,
+          new Date().toISOString()
+        )
+        .run();
+
+      await writeAuditLog(db, user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'Synced ADMIN_PASSCODE login');
+      return jsonResponse(
+        {
+          ok: true,
+          token,
+          user: {id: user.id, email: user.email, role: user.role, displayName: user.display_name},
+        },
+        200,
+        {'Set-Cookie': buildCookieHeader('nexaday_session', token, 8 * 3600, request)}
+      );
+    }
+
+    if (!user && !rawEmail) {
+      user = await db
         .prepare("SELECT * FROM users WHERE role = 'super_admin' LIMIT 1")
         .bind()
         .first<UserRow>();
-      if (firstAdmin) {
-        const token = generateToken(32);
-        const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
-        await db
-          .prepare(
-            'INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-          )
-          .bind(
-            generateId('ses'),
-            firstAdmin.id,
-            sha256Hex(token),
-            'Admin Console',
-            expiresAt,
-            new Date().toISOString()
-          )
-          .run();
-        return jsonResponse(
-          {
-            ok: true,
-            token,
-            user: {
-              id: firstAdmin.id,
-              email: firstAdmin.email,
-              role: firstAdmin.role,
-              displayName: firstAdmin.display_name,
-            },
-          },
-          200,
-          {'Set-Cookie': buildCookieHeader('nexaday_session', token, 8 * 3600, request)}
-        );
-      }
     }
 
     if (!user) {
       return jsonResponse(
-        {error: 'INVALID_CREDENTIALS', message: 'Invalid administrator credentials.'},
+        {error: 'INVALID_CREDENTIALS', message: 'Invalid administrator credentials or secret.'},
         401
       );
     }
@@ -182,28 +220,18 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
       .bind(user.id)
       .first<{password_hash: string; totp_secret: string; totp_enabled: number}>();
     if (!cred) {
-      return jsonResponse({error: 'INVALID_CREDENTIALS'}, 401);
-    }
-
-    const envMatch = Boolean(envPasscode && parsed.data.password === envPasscode);
-    const passMatch = envMatch || (await verifyPassword(parsed.data.password, cred.password_hash));
-    if (!passMatch) {
       return jsonResponse(
         {error: 'INVALID_CREDENTIALS', message: 'Invalid administrator credentials.'},
         401
       );
     }
 
-    if (cred.totp_enabled === 1 && !envMatch) {
-      if (!parsed.data.totpCode || !verifyTotpCode(cred.totp_secret, parsed.data.totpCode)) {
-        return jsonResponse(
-          {
-            error: 'MFA_REQUIRED',
-            message: 'Valid 6-digit authenticator TOTP code required.',
-          },
-          401
-        );
-      }
+    const passMatch = await verifyPassword(parsed.data.password, cred.password_hash);
+    if (!passMatch) {
+      return jsonResponse(
+        {error: 'INVALID_CREDENTIALS', message: 'Invalid administrator credentials or secret.'},
+        401
+      );
     }
 
     const token = generateToken(32);
@@ -216,13 +244,13 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
         generateId('ses'),
         user.id,
         sha256Hex(token),
-        'Admin Console MFA',
+        'Admin Console',
         expiresAt,
         new Date().toISOString()
       )
       .run();
 
-    await writeAuditLog(db, user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'MFA verified login');
+    await writeAuditLog(db, user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'Password login (MFA disabled)');
     return jsonResponse(
       {
         ok: true,
@@ -252,6 +280,108 @@ export async function handleProtectedAdminRoute(ctx: RequestContext): Promise<Re
   ]);
   if (!allowedRoles.has(adminUser.role)) {
     return jsonResponse({error: 'FORBIDDEN', message: 'Administrator role required.'}, 403);
+  }
+
+  if (subPath === '/security-status' && method === 'GET') {
+    const hasEnvPasscode = cleanSecretValue(env.ADMIN_PASSCODE).length > 0;
+    const cred = await db
+      .prepare('SELECT id FROM admin_credentials WHERE user_id = ?')
+      .bind(adminUser.id)
+      .first<{id: string}>();
+    return jsonResponse({
+      adminEmail: adminUser.email,
+      role: adminUser.role,
+      hasEnvPasscode,
+      hasDbSecret: Boolean(cred),
+      mfaEnabled: false,
+    });
+  }
+
+  if (subPath === '/credentials' && method === 'POST') {
+    if (adminUser.role !== 'super_admin') {
+      return jsonResponse(
+        {error: 'FORBIDDEN', message: 'Only Super Admin may update access credentials.'},
+        403
+      );
+    }
+    const schema = z.object({
+      currentSecret: z.string().min(1, 'Current admin secret or password is required.'),
+      newEmail: z.string().email().optional(),
+      newSecret: z.string().min(8, 'New admin secret must be at least 8 characters.').max(128).optional(),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      return jsonResponse(
+        {error: 'INVALID_INPUT', message: parsed.error.issues[0]?.message || 'Check your inputs.'},
+        400
+      );
+    }
+
+    const cred = await db
+      .prepare('SELECT * FROM admin_credentials WHERE user_id = ?')
+      .bind(adminUser.id)
+      .first<{id: string; password_hash: string}>();
+
+    const envPasscode = cleanSecretValue(env.ADMIN_PASSCODE);
+    const matchesEnv = Boolean(
+      envPasscode && timingSafeStringEqual(parsed.data.currentSecret, envPasscode)
+    );
+    const matchesDb = cred
+      ? await verifyPassword(parsed.data.currentSecret, cred.password_hash)
+      : false;
+
+    if (!matchesEnv && !matchesDb) {
+      return jsonResponse(
+        {error: 'INVALID_CREDENTIALS', message: 'Current secret or password did not match.'},
+        401
+      );
+    }
+
+    const now = new Date().toISOString();
+    let updatedEmail = adminUser.email;
+
+    if (parsed.data.newEmail) {
+      const cleanEmail = parsed.data.newEmail.trim();
+      const norm = normalizeEmail(cleanEmail);
+      const conflict = await db
+        .prepare('SELECT id FROM users WHERE normalized_email = ? AND id != ?')
+        .bind(norm, adminUser.id)
+        .first<{id: string}>();
+      if (conflict) {
+        return jsonResponse(
+          {error: 'EMAIL_IN_USE', message: 'Another account already uses that email address.'},
+          409
+        );
+      }
+      await db
+        .prepare('UPDATE users SET email = ?, normalized_email = ?, updated_at = ? WHERE id = ?')
+        .bind(cleanEmail, norm, now, adminUser.id)
+        .run();
+      updatedEmail = cleanEmail;
+    }
+
+    if (parsed.data.newSecret) {
+      const nextHash = await hashPassword(parsed.data.newSecret);
+      if (cred) {
+        await db
+          .prepare(
+            "UPDATE admin_credentials SET password_hash = ?, totp_secret = '', totp_enabled = 0, updated_at = ? WHERE user_id = ?"
+          )
+          .bind(nextHash, now, adminUser.id)
+          .run();
+      } else {
+        await db
+          .prepare(
+            "INSERT INTO admin_credentials (id, user_id, password_hash, totp_secret, totp_enabled, created_at, updated_at) VALUES (?, ?, ?, '', 0, ?, ?)"
+          )
+          .bind(generateId('acrd'), adminUser.id, nextHash, now, now)
+          .run();
+      }
+    }
+
+    await writeAuditLog(db, adminUser.id, 'ADMIN_CREDENTIALS_UPDATED', 'admin_credentials', adminUser.id, 'Admin secret/email updated');
+    return jsonResponse({ok: true, email: updatedEmail});
   }
 
   if (subPath === '/overview' && method === 'GET') {

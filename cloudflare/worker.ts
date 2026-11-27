@@ -29,6 +29,7 @@ import {getLatestApprovedExchangeRate, refreshUsdToGhsRate} from './lib/exchange
 import {
   buildCookieHeader,
   checkRateLimit,
+  cleanSecretValue,
   createSignedOAuthState,
   extractSessionToken,
   generateId,
@@ -217,7 +218,17 @@ export default {
     await ensureD1Seeded(env.DB, env);
     const db = env.DB;
     const ctx: RequestContext = {request, env, url, params: {}};
-    const appBaseUrl = (env.APP_URL?.trim() || url.origin).replace(/\/+$/, '');
+    const rawEnvAppUrl = cleanSecretValue(env.APP_URL).replace(/\/+$/, '');
+    const envPointsToPreviewOrLocal =
+      /ais-dev-|ais-pre-|\.run\.app|localhost|127\.0\.0\.1/i.test(rawEnvAppUrl);
+    const appBaseUrl = (
+      rawEnvAppUrl &&
+      /^https?:\/\//i.test(rawEnvAppUrl) &&
+      !envPointsToPreviewOrLocal &&
+      (!url.hostname.endsWith('.workers.dev') || rawEnvAppUrl === url.origin)
+        ? rawEnvAppUrl
+        : url.origin
+    ).replace(/\/+$/, '');
 
     try {
       // ---------- PAYSTACK RAW WEBHOOK ----------
@@ -274,9 +285,9 @@ export default {
           settlementCurrency: 'GHS',
           exchangeRate: rate,
           plans: formattedPlans,
-          paystackPublicKeyConfigured: Boolean(env.PAYSTACK_PUBLIC_KEY?.trim()),
+          paystackPublicKeyConfigured: Boolean(cleanSecretValue(env.PAYSTACK_PUBLIC_KEY)),
           googleOAuthConfigured: Boolean(
-            env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()
+            cleanSecretValue(env.GOOGLE_CLIENT_ID) && cleanSecretValue(env.GOOGLE_CLIENT_SECRET)
           ),
         });
       }
@@ -305,10 +316,97 @@ export default {
         });
       }
 
+      if (pathname === '/api/diagnostics/oauth' && method === 'GET') {
+        const rawClientId = env.GOOGLE_CLIENT_ID ?? '';
+        const clientId = cleanSecretValue(rawClientId);
+        const clientSecret = cleanSecretValue(env.GOOGLE_CLIENT_SECRET);
+        const appUrlTrimmed = rawEnvAppUrl;
+        const requestOrigin = url.origin.replace(/\/+$/, '');
+        const computedRedirectUri = `${appBaseUrl}/api/auth/google/callback`;
+        const formatValid = /^[0-9]+-[a-z0-9._-]+\.apps\.googleusercontent\.com$/i.test(clientId);
+        const maskClientId = (id: string) =>
+          id.length <= 24
+            ? `${id.slice(0, 4)}...${id.slice(-4)}`
+            : `${id.slice(0, 12)}...${id.slice(-28)}`;
+
+        const checks = [
+          {
+            id: 'client_id',
+            level: !clientId ? 'fail' : !formatValid || rawClientId !== clientId ? 'warn' : 'pass',
+            title: 'GOOGLE_CLIENT_ID configuration',
+            detail: !clientId
+              ? 'GOOGLE_CLIENT_ID is missing in Cloudflare Worker secrets.'
+              : !formatValid
+                ? `GOOGLE_CLIENT_ID is set (${maskClientId(clientId)}), but does not match *.apps.googleusercontent.com.`
+                : rawClientId !== clientId
+                  ? `GOOGLE_CLIENT_ID is set (${maskClientId(clientId)}) with whitespace or quotes (auto-cleaned).`
+                  : `GOOGLE_CLIENT_ID is configured and matches Google Web Client format (${maskClientId(clientId)}).`,
+          },
+          {
+            id: 'client_secret',
+            level: clientSecret ? 'pass' : 'fail',
+            title: 'GOOGLE_CLIENT_SECRET configuration',
+            detail: clientSecret
+              ? 'GOOGLE_CLIENT_SECRET is present in Cloudflare secrets.'
+              : 'GOOGLE_CLIENT_SECRET is missing in Cloudflare secrets.',
+          },
+          {
+            id: 'app_url_origin',
+            level:
+              appUrlTrimmed && appUrlTrimmed !== requestOrigin
+                ? 'warn'
+                : appBaseUrl.startsWith('https://')
+                  ? 'pass'
+                  : 'warn',
+            title: 'Redirect URI origin alignment',
+            detail:
+              appUrlTrimmed && appUrlTrimmed !== requestOrigin
+                ? `APP_URL (${appUrlTrimmed}) differs from current request origin (${requestOrigin}); OAuth safely uses active origin redirect_uri=${computedRedirectUri}.`
+                : `Base URL matches current request origin (${appBaseUrl}).`,
+          },
+          {
+            id: 'redirect_uri',
+            level: computedRedirectUri.startsWith('https://') ? 'pass' : 'warn',
+            title: 'Computed OAuth callback URL',
+            detail: `Exact redirect_uri sent to Google: ${computedRedirectUri}`,
+          },
+          {
+            id: 'session_secret',
+            level: (env.SESSION_SECRET?.trim().length ?? 0) >= 16 ? 'pass' : 'warn',
+            title: 'SESSION_SECRET HMAC signing key',
+            detail:
+              (env.SESSION_SECRET?.trim().length ?? 0) >= 16
+                ? 'SESSION_SECRET is configured (16+ characters).'
+                : 'SESSION_SECRET is unset or shorter than 16 characters; using deterministic isolate fallback.',
+          },
+        ];
+
+        return jsonResponse({
+          runtime: 'cloudflare-workers-d1',
+          timestamp: new Date().toISOString(),
+          requestOrigin,
+          appUrlConfigured: Boolean(appUrlTrimmed),
+          appUrlValue: appUrlTrimmed || null,
+          computedBaseUrl: appBaseUrl,
+          computedRedirectUri,
+          googleClientIdConfigured: Boolean(clientId),
+          googleClientIdMasked: clientId ? maskClientId(clientId) : null,
+          googleClientIdFormatValid: formatValid,
+          googleClientIdHasWhitespace: rawClientId !== clientId,
+          googleClientSecretConfigured: Boolean(clientSecret),
+          sessionSecretConfigured: (env.SESSION_SECRET?.trim().length ?? 0) >= 16,
+          geminiApiKeyConfigured: Boolean(cleanSecretValue(env.GEMINI_API_KEY)),
+          paystackConfigured: Boolean(
+            cleanSecretValue(env.PAYSTACK_SECRET_KEY) && cleanSecretValue(env.PAYSTACK_PUBLIC_KEY)
+          ),
+          checks,
+        });
+      }
+
       // ---------- AUTHENTICATION ----------
       if (pathname === '/api/auth/google/url' && method === 'GET') {
-        const clientId = env.GOOGLE_CLIENT_ID?.trim();
-        const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
+        const clientId = cleanSecretValue(env.GOOGLE_CLIENT_ID);
+        const clientSecret = cleanSecretValue(env.GOOGLE_CLIENT_SECRET);
         const redirectUri = `${appBaseUrl}/api/auth/google/callback`;
         if (!clientId || !clientSecret) {
           return jsonResponse({
@@ -335,7 +433,7 @@ export default {
             url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
           },
           200,
-          {'Set-Cookie': buildCookieHeader('nexaday_oauth_state', state, 600, request)}
+          {'Set-Cookie': buildCookieHeader('nexaday_oauth_state', state, 1800, request)}
         );
       }
 
@@ -371,14 +469,16 @@ export default {
 
         const code = url.searchParams.get('code') || '';
         const state = url.searchParams.get('state') || '';
-        const clientId = env.GOOGLE_CLIENT_ID?.trim();
-        const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
+        const clientId = cleanSecretValue(env.GOOGLE_CLIENT_ID);
+        const clientSecret = cleanSecretValue(env.GOOGLE_CLIENT_SECRET);
         if (!code || !clientId || !clientSecret) {
           return htmlReply(
             renderOAuthCallbackHtml({
               ok: false,
               error: 'oauth_unconfigured',
-              message: 'Google OAuth credentials are not configured on the server.',
+              message: !code
+                ? 'Google authorization code was missing in the callback.'
+                : 'Google OAuth credentials are not configured on Cloudflare.',
             })
           );
         }
@@ -396,6 +496,7 @@ export default {
           );
         }
 
+        const callbackUri = `${appBaseUrl}/api/auth/google/callback`;
         try {
           const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
             method: 'POST',
@@ -404,7 +505,7 @@ export default {
               code,
               client_id: clientId,
               client_secret: clientSecret,
-              redirect_uri: `${appBaseUrl}/api/auth/google/callback`,
+              redirect_uri: callbackUri,
               grant_type: 'authorization_code',
             }),
           });
@@ -416,10 +517,12 @@ export default {
           if (!tokenJson.access_token) {
             const msg =
               tokenJson.error === 'redirect_uri_mismatch'
-                ? 'Google redirect URI mismatch. Ensure the callback URL matches your Google Cloud OAuth configuration.'
+                ? `Google redirect URI mismatch for ${callbackUri}. Update Authorized redirect URIs in Google Cloud Console.`
                 : tokenJson.error === 'invalid_client'
-                  ? 'Google OAuth client credentials are invalid. Please check the saved secrets.'
-                  : 'Unable to verify Google authorization code.';
+                  ? 'Google OAuth client ID or secret is invalid in Cloudflare secrets.'
+                  : tokenJson.error === 'invalid_grant'
+                    ? 'Google authorization code already used or expired. Please click Continue with Google again.'
+                    : `Google token exchange failed (${tokenJson.error || 'unknown'}).`;
             return htmlReply(
               renderOAuthCallbackHtml({
                 ok: false,
@@ -439,7 +542,7 @@ export default {
             name?: string;
             picture?: string;
           };
-          if (!profile.email || !profile.sub || !profile.email_verified) {
+          if (!profile.email || !profile.sub || profile.email_verified === false) {
             return htmlReply(
               renderOAuthCallbackHtml({
                 ok: false,
@@ -478,7 +581,7 @@ export default {
             renderOAuthCallbackHtml({
               ok: false,
               error: 'oauth_failed',
-              message: 'Google sign-in failed. Please try again.',
+              message: 'Google sign-in could not complete on Cloudflare. Please try again.',
             })
           );
         }
@@ -685,6 +788,9 @@ export default {
 
       // ---------- PUBLIC ADMIN ROUTES (bootstrap & login) ----------
       if (pathname.startsWith('/api/admin/')) {
+        if (!verifySameOriginMutation(request, pathname)) {
+          return jsonResponse({error: 'CSRF_REJECTED', message: 'Invalid request origin.'}, 403);
+        }
         const publicAdminRes = await handlePublicAdminRoute(ctx);
         if (publicAdminRes) return publicAdminRes;
       }

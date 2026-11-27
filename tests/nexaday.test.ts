@@ -7,12 +7,15 @@ import {calculateGhsFromUsdCents} from '../shared/types.ts';
 import {computeDailyFocusStreak} from '../src/pages/app/DashboardPage.tsx';
 import {computeHabitStreak} from '../src/pages/app/ProjectsGoalsHabitsPages.tsx';
 import {
+  cleanSecretValue,
   createSignedOAuthState,
   generateTotpCode,
   generateTotpSecret,
   hashPassword,
+  renderOAuthCallbackHtml,
   sanitizeRichHtml,
   signOfflineEntitlement,
+  timingSafeStringEqual,
   verifyOfflineEntitlement,
   verifyPassword,
   verifySignedOAuthState,
@@ -116,6 +119,25 @@ describe('Security, Password Scrypt, TOTP MFA & HTML Sanitization', () => {
     const state = cfSec.createSignedOAuthState(mockEnv);
     expect(cfSec.verifySignedOAuthState(state, mockEnv)).toBe(true);
     expect(cfSec.verifySignedOAuthState(`${state}tamper`, mockEnv)).toBe(false);
+  });
+
+  it('cleans accidental quotes/whitespace from secrets and compares strings in timing-safe manner', async () => {
+    const cfSec = await import('../cloudflare/lib/security.ts');
+    expect(cleanSecretValue('  "my-secret-value"  ')).toBe('my-secret-value');
+    expect(cfSec.cleanSecretValue(" 'abc_123' ")).toBe('abc_123');
+
+    expect(timingSafeStringEqual('SuperSecret#1', 'SuperSecret#1')).toBe(true);
+    expect(timingSafeStringEqual('SuperSecret#1', 'SuperSecret#2')).toBe(false);
+    expect(cfSec.timingSafeStringEqual('EdgeSecret', 'EdgeSecret')).toBe(true);
+    expect(cfSec.timingSafeStringEqual('EdgeSecret', 'Wrong')).toBe(false);
+
+    const html = renderOAuthCallbackHtml({
+      ok: false,
+      error: 'oauth_token_failed',
+      message: 'Google redirect URI mismatch for https://example.com/api/auth/google/callback',
+    });
+    expect(html).toContain('&reason=');
+    expect(html).toContain('redirect URI mismatch');
   });
 });
 
@@ -298,5 +320,116 @@ describe('Trial Entitlement Lifecycle, Anti-Reset Protection & Paystack Webhook 
 
     // Ensure direct order activation helper handles already-verified safely
     activatePaidSubscriptionForOrder('ord_test', 'card', 100);
+  });
+});
+
+describe('Super Admin Synced Secret Login (No MFA/TOTP)', () => {
+  it('allows super admin login with live ADMIN_PASSCODE without TOTP/MFA and immediately syncs passcode changes', async () => {
+    const express = (await import('express')).default;
+    const {adminRouter} = await import('../server/routes/admin.ts');
+    const {getDb} = await import('../server/db.ts');
+    const http = await import('node:http');
+
+    process.env.ADMIN_PASSCODE = 'NexaSecret#2026';
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/admin', adminRouter);
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const port = (server.address() as import('node:net').AddressInfo).port;
+      const base = `http://127.0.0.1:${port}`;
+
+      const statusRes = await fetch(`${base}/api/admin/bootstrap-status`);
+      const statusJson = (await statusRes.json()) as {
+        hasSuperAdmin: boolean;
+        hasEnvPasscode: boolean;
+        mfaEnabled: boolean;
+      };
+      expect(statusJson.mfaEnabled).toBe(false);
+      expect(statusJson.hasEnvPasscode).toBe(true);
+
+      // Login using live ADMIN_PASSCODE without email or TOTP code
+      const loginRes = await fetch(`${base}/api/admin/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+        },
+        body: JSON.stringify({password: 'NexaSecret#2026'}),
+      });
+      const loginJson = (await loginRes.json()) as {ok: boolean; token?: string; user?: {role: string}};
+      expect(loginRes.status).toBe(200);
+      expect(loginJson.ok).toBe(true);
+      expect(loginJson.user?.role).toBe('super_admin');
+      expect(Boolean(loginJson.token)).toBe(true);
+
+      // Verify totp_enabled is 0 in DB
+      const db = getDb();
+      const cred = db
+        .prepare("SELECT ac.totp_enabled FROM admin_credentials ac JOIN users u ON u.id = ac.user_id WHERE u.role = 'super_admin' LIMIT 1")
+        .get() as {totp_enabled: number};
+      expect(cred.totp_enabled).toBe(0);
+
+      // Rotate ADMIN_PASSCODE live -> old passcode rejected (401), new passcode accepted immediately (200)
+      process.env.ADMIN_PASSCODE = 'RotatedSecret#99';
+      const oldTry = await fetch(`${base}/api/admin/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+        },
+        body: JSON.stringify({password: 'NexaSecret#2026'}),
+      });
+      const rotatedTry = await fetch(`${base}/api/admin/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+        },
+        body: JSON.stringify({password: 'RotatedSecret#99'}),
+      });
+      expect(oldTry.status).toBe(401);
+      expect(rotatedTry.status).toBe(200);
+
+      // Change in-DB secret using Authorization Bearer token & verify security-status
+      const secStatus = await fetch(`${base}/api/admin/security-status`, {
+        headers: {Authorization: `Bearer ${loginJson.token}`},
+      });
+      const secJson = (await secStatus.json()) as {mfaEnabled: boolean; hasEnvPasscode: boolean};
+      expect(secJson.mfaEnabled).toBe(false);
+      expect(secJson.hasEnvPasscode).toBe(true);
+
+      const updateCreds = await fetch(`${base}/api/admin/credentials`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${loginJson.token}`,
+        },
+        body: JSON.stringify({
+          currentSecret: 'RotatedSecret#99',
+          newEmail: 'owner@nexaday.app',
+          newSecret: 'DbSecretUpdated1',
+        }),
+      });
+      expect(updateCreds.status).toBe(200);
+
+      const dbSecretLogin = await fetch(`${base}/api/admin/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+        },
+        body: JSON.stringify({email: 'owner@nexaday.app', password: 'DbSecretUpdated1'}),
+      });
+      expect(dbSecretLogin.status).toBe(200);
+    } finally {
+      delete process.env.ADMIN_PASSCODE;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

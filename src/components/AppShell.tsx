@@ -114,11 +114,22 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
     {to: '/app/analytics', label: 'Analytics', icon: BarChart3},
     {to: '/app/ai', label: 'NexaDay AI', icon: Sparkles},
     {to: '/app/templates', label: 'Templates', icon: LayoutTemplate},
-    {to: '/app/search', label: 'Search', icon: Search},
+    {to: '/app/search', label: 'Global Search', icon: Search},
     {to: '/app/notifications', label: 'Notifications', icon: Bell},
     {to: '/billing', label: 'Billing & Plan', icon: CreditCard},
-    {to: '/app/settings', label: 'Settings', icon: Settings},
-    {to: '/support', label: 'Support', icon: HelpCircle},
+    {to: '/app/settings', label: 'Settings & Backups', icon: Settings},
+    {to: '/support', label: 'Support Center', icon: HelpCircle},
+  ];
+
+  const websiteInfoLinks = [
+    {to: '/features', label: 'Features Overview'},
+    {to: '/pricing', label: 'Pricing & FX Calculator'},
+    {to: '/blog', label: 'Product Guides'},
+    {to: '/about', label: 'About NexaDay'},
+    {to: '/contact', label: 'Contact Us'},
+    {to: '/privacy', label: 'Privacy Policy'},
+    {to: '/terms', label: 'Terms of Service'},
+    {to: '/cancellation-policy', label: 'Refund Policy'},
   ];
 
   const openQuickAdd = (kind: QuickAddKind) => {
@@ -270,7 +281,17 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
               </span>
             </div>
 
-            <PWAInstallButton variant="compact" className="!py-1.5 !px-3 !min-h-[36px] text-xs hidden sm:inline-flex" />
+            <PWAInstallButton
+              variant="compact"
+              className="!py-1.5 !px-2.5 sm:!px-3 !min-h-[36px] text-xs"
+            />
+            <Link
+              to="/app/search"
+              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label="Global Search"
+            >
+              <Search className="w-4 h-4" />
+            </Link>
             <button
               type="button"
               onClick={() => refreshWorkspaceData()}
@@ -368,34 +389,121 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
       {/* Mobile "More" Bottom Sheet Drawer */}
       {moreOpen && (
         <div className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end">
-          <div className="w-full max-h-[82vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#101828] border-t border-slate-200 dark:border-slate-800 p-5 pb-8">
-            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3" />
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-base font-semibold">All NexaDay Modules</span>
+          <div className="w-full max-h-[86vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#101828] border-t border-slate-200 dark:border-slate-800 p-5 pb-8 space-y-5">
+            <div>
+              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3" />
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-base font-semibold block">All NexaDay Features</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Signed in as {user.displayName} · {entitlement.planName}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+                    aria-label="Toggle theme"
+                  >
+                    {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMoreOpen(false)}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500"
+                    aria-label="Close features menu"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Mobile Actions */}
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setMoreOpen(false)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500"
+                onClick={() => {
+                  setMoreOpen(false);
+                  openQuickAdd('idea');
+                }}
+                className="min-h-[44px] rounded-xl bg-[#2563EB] text-white text-xs font-semibold flex items-center justify-center gap-2"
               >
-                <X className="w-5 h-5" />
+                <Lightbulb className="w-4 h-4" />
+                <span>Capture Idea</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  openQuickAdd('task');
+                }}
+                className="min-h-[44px] rounded-xl bg-[#101828] dark:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Task</span>
+              </button>
+              {entitlement.isTrial && (
+                <Link
+                  to="/upgrade"
+                  onClick={() => setMoreOpen(false)}
+                  className="col-span-2 min-h-[42px] rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-[#2563EB] dark:text-blue-400 text-xs font-semibold flex items-center justify-center gap-2"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>Upgrade to Plus or Pro ({trialDaysLeft}d trial left)</span>
+                </Link>
+              )}
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              {moreDrawerLinks.map((item) => {
-                const Icon = item.icon;
-                return (
+
+            {/* All Workspace Modules */}
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                Workspace Modules
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                {moreDrawerLinks.map((item) => {
+                  const Icon = item.icon;
+                  const active = location.pathname.startsWith(item.to);
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setMoreOpen(false)}
+                      className={`flex items-center gap-2.5 px-3.5 py-3 rounded-xl border text-sm font-medium min-h-[48px] ${
+                        active
+                          ? 'border-[#2563EB] bg-blue-50/70 dark:bg-blue-950/40 text-[#2563EB] dark:text-blue-400'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 text-[#2563EB] shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Website Info, Pricing, Guides & Legal */}
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                Website Info & Resources
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {websiteInfoLinks.map((item) => (
                   <Link
                     key={item.to}
                     to={item.to}
                     onClick={() => setMoreOpen(false)}
-                    className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200 min-h-[48px]"
+                    className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 truncate"
                   >
-                    <Icon className="w-4 h-4 text-[#2563EB] shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    {item.label}
                   </Link>
-                );
-              })}
+                ))}
+              </div>
             </div>
+
+            <PWAInstallButton variant="primary" className="w-full" />
           </div>
         </div>
       )}

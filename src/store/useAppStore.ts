@@ -152,6 +152,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       if (data.authenticated && data.user && data.entitlement) {
         if (data.user.theme) applyThemeToDom(data.user.theme);
+        try {
+          localStorage.setItem('nexaday_last_uid', data.user.id);
+        } catch {
+          // ignore storage restriction
+        }
         set({
           authenticated: true,
           user: data.user,
@@ -160,17 +165,56 @@ export const useAppStore = create<AppState>((set, get) => ({
           authLoading: false,
         });
 
-        // Cache offline entitlement & hydrate from Dexie immediately
+        // Cache offline user & entitlement in Dexie for offline mobile PWA launches
         const dexie = getAccountDexie(data.user.id);
-        await dexie.meta.put({key: 'entitlement', value: data.entitlement});
+        await Promise.all([
+          dexie.meta.put({key: 'offlineUser', value: data.user}),
+          dexie.meta.put({key: 'entitlement', value: data.entitlement}),
+        ]);
 
         if (data.entitlement.hasProductivityAccess) {
           await get().refreshWorkspaceData();
         }
       } else {
+        try {
+          localStorage.removeItem('nexaday_last_uid');
+        } catch {
+          // ignore
+        }
         set({authenticated: false, user: null, entitlement: null, authLoading: false});
       }
     } catch {
+      // Offline fallback: hydrate installed PWA directly from per-account IndexedDB cache
+      try {
+        const lastUid = localStorage.getItem('nexaday_last_uid');
+        if (lastUid) {
+          const dexie = getAccountDexie(lastUid);
+          const [cachedUserMeta, cachedEntitlementMeta] = await Promise.all([
+            dexie.meta.get('offlineUser'),
+            dexie.meta.get('entitlement'),
+          ]);
+          const cachedUser = cachedUserMeta?.value as ClientUser | undefined;
+          const cachedEntitlement = cachedEntitlementMeta?.value as EntitlementSummary | undefined;
+          const notExpired =
+            !cachedEntitlement?.offlineTokenExpiresAt ||
+            new Date(cachedEntitlement.offlineTokenExpiresAt).getTime() > Date.now();
+
+          if (cachedUser && cachedEntitlement?.hasProductivityAccess && notExpired) {
+            if (cachedUser.theme) applyThemeToDom(cachedUser.theme);
+            set({
+              authenticated: true,
+              user: cachedUser,
+              entitlement: cachedEntitlement,
+              theme: cachedUser.theme || get().theme,
+              authLoading: false,
+            });
+            await get().refreshWorkspaceData();
+            return;
+          }
+        }
+      } catch {
+        // ignore offline fallback read errors
+      }
       set({authLoading: false});
     }
   },
@@ -178,6 +222,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSessionFromAuth: async (user, entitlement, token) => {
     if (token) setMemoryAuthToken(token);
     if (user.theme) applyThemeToDom(user.theme);
+    try {
+      localStorage.setItem('nexaday_last_uid', user.id);
+    } catch {
+      // ignore storage restriction
+    }
     set({
       authenticated: true,
       user,
@@ -186,7 +235,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       authLoading: false,
     });
     const dexie = getAccountDexie(user.id);
-    await dexie.meta.put({key: 'entitlement', value: entitlement});
+    await Promise.all([
+      dexie.meta.put({key: 'offlineUser', value: user}),
+      dexie.meta.put({key: 'entitlement', value: entitlement}),
+    ]);
     if (entitlement.hasProductivityAccess) {
       await get().refreshWorkspaceData();
     }
@@ -195,6 +247,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   logout: async () => {
     try {
       await apiFetch('/api/auth/logout', {method: 'POST'});
+    } catch {
+      // ignore
+    }
+    try {
+      localStorage.removeItem('nexaday_last_uid');
     } catch {
       // ignore
     }
@@ -426,6 +483,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     await Promise.all([
       dexie.meta.put({key: 'dailyFocus', value: focus}),
       dexie.meta.put({key: 'dailyFocusHistory', value: nextHistory}),
+      dexie.meta.put({key: 'offlineUser', value: optimisticUser}),
     ]);
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
@@ -438,6 +496,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         }),
       });
       set({user: res.user});
+      await dexie.meta.put({key: 'offlineUser', value: res.user});
     } catch {
       // Offline or transient failure remains saved in Dexie meta for this session
     }

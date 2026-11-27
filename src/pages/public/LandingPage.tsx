@@ -20,6 +20,7 @@ import type {ExchangeRateInfo, PlanDefinition} from '../../../shared/types';
 import {PublicLayout} from '../../components/PublicLayout';
 import {PWAInstallButton} from '../../components/PWAInstallButton';
 import {apiFetch} from '../../lib/api';
+import {useAppStore} from '../../store/useAppStore';
 
 interface PricingPlanPayload extends PlanDefinition {
   monthlyGhs: number | null;
@@ -27,6 +28,7 @@ interface PricingPlanPayload extends PlanDefinition {
 }
 
 export const LandingPage: React.FC = () => {
+  const authenticated = useAppStore((s) => s.authenticated);
   const [annual, setAnnual] = useState(false);
   const [plans, setPlans] = useState<PricingPlanPayload[]>([]);
   const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
@@ -129,10 +131,10 @@ export const LandingPage: React.FC = () => {
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
                 <Link
-                  to="/auth?mode=trial"
+                  to={authenticated ? '/app' : '/auth?mode=trial'}
                   className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-semibold text-sm sm:text-base transition-colors min-h-[48px]"
                 >
-                  <span>Start Your 7-Day Free Trial</span>
+                  <span>{authenticated ? 'Open Workspace' : 'Start Your 7-Day Free Trial'}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <a

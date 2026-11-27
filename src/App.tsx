@@ -94,9 +94,12 @@ const SettingsPage = lazy(() =>
   import('./pages/app/WorkspaceUtilityPages').then((m) => ({default: m.SettingsPage}))
 );
 
-// Private Super Admin Console
+// Private Super Admin Console & Diagnostics
 const AdminConsolePage = lazy(() =>
   import('./pages/admin/AdminConsolePage').then((m) => ({default: m.AdminConsolePage}))
+);
+const DiagnosticsPage = lazy(() =>
+  import('./pages/public/DiagnosticsPage').then((m) => ({default: m.DiagnosticsPage}))
 );
 
 const RouteFallback = () => (
@@ -126,6 +129,7 @@ export default function App() {
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/privacy" element={<LegalPage kind="privacy" />} />
           <Route path="/terms" element={<LegalPage kind="terms" />} />
+          <Route path="/cancellation-policy" element={<LegalPage kind="cancellation" />} />
 
           {/* Auth, Onboarding & Subscription Checkout */}
           <Route path="/auth" element={<AuthPage />} />
@@ -264,8 +268,9 @@ export default function App() {
             }
           />
 
-          {/* Private Admin Console (Never linked publicly) */}
+          {/* Private Admin Console & OAuth Diagnostics (Never linked publicly) */}
           <Route path="/management" element={<AdminConsolePage />} />
+          <Route path="/diagnostics" element={<DiagnosticsPage />} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

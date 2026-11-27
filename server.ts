@@ -30,6 +30,7 @@ import {
 import {adminRouter} from './server/routes/admin.ts';
 import {productivityRouter} from './server/routes/productivity.ts';
 import {
+  cleanSecretValue,
   clearSessionCookie,
   createSignedOAuthState,
   generateId,
@@ -130,13 +131,134 @@ async function startServer() {
     res.json({sections, posts, templates});
   });
 
+  function resolveAppBaseUrl(req: express.Request): string {
+    const rawEnv = process.env.APP_URL?.trim();
+    if (rawEnv && /^https?:\/\//i.test(rawEnv)) {
+      return rawEnv.replace(/\/+$/, '');
+    }
+    const protoHeader = req.headers['x-forwarded-proto'];
+    const proto = (
+      (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader) ||
+      req.protocol ||
+      'https'
+    )
+      .split(',')[0]
+      .trim();
+    const hostHeader = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
+    const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader).split(',')[0].trim();
+    return `${proto}://${host}`.replace(/\/+$/, '');
+  }
+
+  function maskClientId(id: string): string {
+    const clean = id.trim();
+    if (clean.length <= 24) return `${clean.slice(0, 4)}...${clean.slice(-4)}`;
+    return `${clean.slice(0, 12)}...${clean.slice(-28)}`;
+  }
+
+  // Diagnostic endpoint (never exposes secret values; reports boolean status & exact redirect URI)
+  app.get('/api/diagnostics/oauth', (req, res) => {
+    const rawClientId = process.env.GOOGLE_CLIENT_ID ?? '';
+    const clientId = cleanSecretValue(rawClientId);
+    const clientSecret = cleanSecretValue(process.env.GOOGLE_CLIENT_SECRET);
+    const rawAppUrl = cleanSecretValue(process.env.APP_URL);
+    const appUrlTrimmed = rawAppUrl.replace(/\/+$/, '');
+
+    const protoHeader = req.headers['x-forwarded-proto'];
+    const proto = (
+      (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader) ||
+      req.protocol ||
+      'https'
+    )
+      .split(',')[0]
+      .trim();
+    const hostHeader = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
+    const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader).split(',')[0].trim();
+    const requestOrigin = `${proto}://${host}`.replace(/\/+$/, '');
+
+    const computedBaseUrl = resolveAppBaseUrl(req);
+    const computedRedirectUri = `${computedBaseUrl}/api/auth/google/callback`;
+    const formatValid = /^[0-9]+-[a-z0-9._-]+\.apps\.googleusercontent\.com$/i.test(clientId);
+
+    const checks = [
+      {
+        id: 'client_id',
+        level: !clientId ? 'fail' : !formatValid || rawClientId !== clientId ? 'warn' : 'pass',
+        title: 'GOOGLE_CLIENT_ID configuration',
+        detail: !clientId
+          ? 'GOOGLE_CLIENT_ID is missing in environment secrets.'
+          : !formatValid
+            ? `GOOGLE_CLIENT_ID is set (${maskClientId(clientId)}), but does not match the standard *.apps.googleusercontent.com Web Client ID format.`
+            : rawClientId !== clientId
+              ? `GOOGLE_CLIENT_ID is set (${maskClientId(clientId)}) with leading/trailing whitespace (auto-trimmed by server).`
+              : `GOOGLE_CLIENT_ID is configured and matches Google Web Client format (${maskClientId(clientId)}).`,
+      },
+      {
+        id: 'client_secret',
+        level: clientSecret ? 'pass' : 'fail',
+        title: 'GOOGLE_CLIENT_SECRET configuration',
+        detail: clientSecret
+          ? 'GOOGLE_CLIENT_SECRET is present on the server.'
+          : 'GOOGLE_CLIENT_SECRET is missing in environment secrets.',
+      },
+      {
+        id: 'app_url_origin',
+        level:
+          appUrlTrimmed && appUrlTrimmed !== requestOrigin
+            ? 'warn'
+            : computedBaseUrl.startsWith('https://')
+              ? 'pass'
+              : 'warn',
+        title: 'Redirect URI origin alignment',
+        detail:
+          appUrlTrimmed && appUrlTrimmed !== requestOrigin
+            ? `APP_URL (${appUrlTrimmed}) differs from current request origin (${requestOrigin}). Google will receive redirect_uri=${computedRedirectUri}.`
+            : `Base URL matches current request origin (${computedBaseUrl}).`,
+      },
+      {
+        id: 'redirect_uri',
+        level: computedRedirectUri.startsWith('https://') ? 'pass' : 'warn',
+        title: 'Computed OAuth callback URL',
+        detail: `Exact redirect_uri sent to Google: ${computedRedirectUri}`,
+      },
+      {
+        id: 'session_secret',
+        level: (process.env.SESSION_SECRET?.trim().length ?? 0) >= 16 ? 'pass' : 'warn',
+        title: 'SESSION_SECRET HMAC signing key',
+        detail:
+          (process.env.SESSION_SECRET?.trim().length ?? 0) >= 16
+            ? 'SESSION_SECRET is configured (16+ characters).'
+            : 'SESSION_SECRET is unset or shorter than 16 characters; using fallback key.',
+      },
+    ];
+
+    res.json({
+      runtime: 'node-express-sqlite',
+      timestamp: new Date().toISOString(),
+      requestOrigin,
+      appUrlConfigured: Boolean(appUrlTrimmed),
+      appUrlValue: appUrlTrimmed || null,
+      computedBaseUrl,
+      computedRedirectUri,
+      googleClientIdConfigured: Boolean(clientId),
+      googleClientIdMasked: clientId ? maskClientId(clientId) : null,
+      googleClientIdFormatValid: formatValid,
+      googleClientIdHasWhitespace: rawClientId !== clientId,
+      googleClientSecretConfigured: Boolean(clientSecret),
+      sessionSecretConfigured: (process.env.SESSION_SECRET?.trim().length ?? 0) >= 16,
+      geminiApiKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      paystackConfigured: Boolean(
+        process.env.PAYSTACK_SECRET_KEY?.trim() && process.env.PAYSTACK_PUBLIC_KEY?.trim()
+      ),
+      checks,
+    });
+  });
+
   // ---------- AUTHENTICATION & FREE TRIAL ACTIVATION ----------
   // 1. Google OAuth URL (when GOOGLE_CLIENT_ID is configured)
   app.get('/api/auth/google/url', (req, res) => {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    const appUrl =
-      process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+    const clientId = cleanSecretValue(process.env.GOOGLE_CLIENT_ID);
+    const clientSecret = cleanSecretValue(process.env.GOOGLE_CLIENT_SECRET);
+    const appUrl = resolveAppBaseUrl(req);
     const redirectUri = `${appUrl}/api/auth/google/callback`;
 
     if (!clientId || !clientSecret) {
@@ -163,7 +285,7 @@ async function startServer() {
       secure: true,
       sameSite: 'none',
       partitioned: true,
-      maxAge: 600_000,
+      maxAge: 1_800_000,
     });
     res.json({
       configured: true,
@@ -189,8 +311,8 @@ async function startServer() {
 
     const code = String(req.query.code || '');
     const state = String(req.query.state || '');
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const clientId = cleanSecretValue(process.env.GOOGLE_CLIENT_ID);
+    const clientSecret = cleanSecretValue(process.env.GOOGLE_CLIENT_SECRET);
     if (!code || !clientId || !clientSecret) {
       return res.type('html').send(
         renderOAuthCallbackHtml({
@@ -219,8 +341,8 @@ async function startServer() {
     }
 
     try {
-      const appUrl =
-        process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+      const appUrl = resolveAppBaseUrl(req);
+      const callbackUri = `${appUrl}/api/auth/google/callback`;
       const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -228,17 +350,26 @@ async function startServer() {
           code,
           client_id: clientId,
           client_secret: clientSecret,
-          redirect_uri: `${appUrl}/api/auth/google/callback`,
+          redirect_uri: callbackUri,
           grant_type: 'authorization_code',
         }),
       });
-      const tokenJson = (await tokenRes.json()) as {access_token?: string};
+      const tokenJson = (await tokenRes.json()) as {
+        access_token?: string;
+        error?: string;
+      };
       if (!tokenJson.access_token) {
+        const msg =
+          tokenJson.error === 'redirect_uri_mismatch'
+            ? `Google redirect URI mismatch for ${callbackUri}. Update Authorized redirect URIs in Google Cloud Console.`
+            : tokenJson.error === 'invalid_client'
+              ? 'Google OAuth client credentials are invalid.'
+              : `Unable to verify Google authorization code (${tokenJson.error || 'unknown'}).`;
         return res.type('html').send(
           renderOAuthCallbackHtml({
             ok: false,
             error: 'oauth_token_failed',
-            message: 'Unable to verify Google authorization code.',
+            message: msg,
           })
         );
       }
@@ -252,7 +383,7 @@ async function startServer() {
         name?: string;
         picture?: string;
       };
-      if (!profile.email || !profile.sub || !profile.email_verified) {
+      if (!profile.email || !profile.sub || profile.email_verified === false) {
         return res.type('html').send(
           renderOAuthCallbackHtml({
             ok: false,

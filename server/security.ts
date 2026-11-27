@@ -11,6 +11,25 @@ export function sha256Hex(input: string): string {
   return crypto.createHash('sha256').update(input).digest('hex');
 }
 
+export function cleanSecretValue(val?: string | null): string {
+  if (!val) return '';
+  let trimmed = val.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function timingSafeStringEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
 export function generateId(prefix = ''): string {
   const uuid = crypto.randomUUID();
   return prefix ? `${prefix}_${uuid.replace(/-/g, '')}` : uuid;
@@ -76,7 +95,7 @@ export function verifyOfflineEntitlement(token: string): Record<string, unknown>
   }
 }
 
-export function createSignedOAuthState(ttlMs = 600_000): string {
+export function createSignedOAuthState(ttlMs = 1_800_000): string {
   const payload = Buffer.from(
     JSON.stringify({nonce: generateToken(16), exp: Date.now() + ttlMs}),
     'utf8'
@@ -162,7 +181,12 @@ export function renderOAuthCallbackHtml(
         } else if (result.ok) {
           window.location.replace(result.redirectPath || '/app');
         } else {
-          window.location.replace('/auth?error=' + encodeURIComponent(result.error || 'oauth_failed'));
+          window.location.replace(
+            '/auth?error=' +
+              encodeURIComponent(result.error || 'oauth_failed') +
+              '&reason=' +
+              encodeURIComponent(result.message || '')
+          );
         }
       })();
     </script>
