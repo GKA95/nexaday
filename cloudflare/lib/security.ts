@@ -424,13 +424,20 @@ export function verifySameOriginMutation(request: Request, pathname: string): bo
     return true;
   }
   const origin = request.headers.get('origin');
-  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  const headerHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  let urlHost = '';
+  try {
+    urlHost = new URL(request.url).host;
+  } catch {
+    urlHost = '';
+  }
   if (!origin) {
     return request.headers.get('x-requested-with') === 'NexaDay-SPA';
   }
-  if (!host) return false;
+  if (!headerHost && !urlHost) return false;
   try {
-    return new URL(origin).host === host;
+    const originHost = new URL(origin).host;
+    return originHost === headerHost || originHost === urlHost;
   } catch {
     return false;
   }
@@ -443,6 +450,7 @@ export function jsonResponse(
 ): Response {
   const headers = new Headers({
     'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Permissions-Policy': 'camera=(), geolocation=(), payment=(), microphone=(self)',

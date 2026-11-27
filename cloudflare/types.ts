@@ -26,7 +26,9 @@ export interface Env {
   PAYSTACK_PUBLIC_KEY?: string;
   SESSION_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_CLIENT_SECRET_ID?: string;
   ADMIN_PASSCODE?: string;
   APP_URL?: string;
   MAX_EXCHANGE_RATE_AGE_HOURS?: string;

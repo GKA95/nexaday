@@ -32,9 +32,11 @@ interface DiagnosticsPayload {
   googleClientIdFormatValid: boolean;
   googleClientIdHasWhitespace: boolean;
   googleClientSecretConfigured: boolean;
+  adminPasscodeConfigured?: boolean;
   sessionSecretConfigured: boolean;
   geminiApiKeyConfigured: boolean;
   paystackConfigured: boolean;
+  presentEnvKeys?: string[];
   checks: DiagnosticCheck[];
 }
 
@@ -225,12 +227,33 @@ export const DiagnosticsPanel: React.FC = () => {
               <div className="text-xs text-slate-500 dark:text-slate-400">Secret Readiness (Boolean Only)</div>
               <div className="text-xs space-y-0.5 text-slate-700 dark:text-slate-200">
                 <div>GOOGLE_CLIENT_SECRET: {data.googleClientSecretConfigured ? 'Set' : 'Missing'}</div>
+                <div>ADMIN_PASSCODE: {data.adminPasscodeConfigured ? 'Synced' : 'Not set'}</div>
                 <div>SESSION_SECRET: {data.sessionSecretConfigured ? 'Set' : 'Fallback active'}</div>
                 <div>GEMINI_API_KEY: {data.geminiApiKeyConfigured ? 'Set' : 'Not set'}</div>
                 <div>PAYSTACK keys: {data.paystackConfigured ? 'Set' : 'Not set'}</div>
               </div>
             </div>
           </div>
+
+          {(!data.googleClientIdConfigured || !data.googleClientSecretConfigured) && (
+            <div className="rounded-2xl border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/30 p-5 space-y-2 text-xs text-red-900 dark:text-red-200">
+              <div className="font-bold text-sm">
+                Why Cloudflare reports Google OAuth or Admin Secrets as missing
+              </div>
+              <ul className="list-disc list-inside space-y-1">
+                <li>
+                  In Cloudflare Dashboard, go to <strong>Workers &amp; Pages → nexaday → Settings → Variables and Secrets</strong> (under Runtime, <strong>NOT</strong> Build → Build variables and secrets).
+                </li>
+                <li>
+                  Set Type to <strong>Secret</strong> (not Text) for <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, and <code>ADMIN_PASSCODE</code>. (Our updated <code>wrangler.toml</code> also sets <code>keep_vars = true</code> so redeploys no longer erase Text variables.)
+                </li>
+                <li>
+                  Currently visible runtime variable names on this server:{' '}
+                  <code>{data.presentEnvKeys?.join(', ') || 'none'}</code>
+                </li>
+              </ul>
+            </div>
+          )}
 
           {/* Exact Redirect URI Copy Card */}
           <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-5 space-y-3">

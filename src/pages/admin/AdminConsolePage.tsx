@@ -107,8 +107,21 @@ export const AdminConsolePage: React.FC = () => {
   const checkBootstrap = async () => {
     setStatusLoading(true);
     try {
-      const st = await apiFetch<BootstrapStatus>('/api/admin/bootstrap-status');
+      const [st, me] = await Promise.all([
+        apiFetch<BootstrapStatus>('/api/admin/bootstrap-status'),
+        apiFetch<{
+          authenticated: boolean;
+          user: {id: string; email: string; role: string; displayName: string} | null;
+        }>('/api/auth/me').catch(() => ({authenticated: false, user: null})),
+      ]);
       setBootstrapStatus(st);
+      if (
+        me.authenticated &&
+        me.user &&
+        ['super_admin', 'billing_admin', 'content_admin', 'support_admin'].includes(me.user.role)
+      ) {
+        setAdminUser(me.user);
+      }
     } finally {
       setStatusLoading(false);
     }
@@ -293,6 +306,16 @@ export const AdminConsolePage: React.FC = () => {
                 </div>
               )}
 
+              {!bootstrapStatus.hasEnvPasscode && bootstrapStatus.hasSuperAdmin && (
+                <div className="rounded-xl border border-amber-800/70 bg-amber-950/30 p-3 text-[11px] text-amber-200 leading-relaxed">
+                  <strong>ADMIN_PASSCODE</strong> is not currently detected in this runtime&apos;s
+                  secrets. Sign in with the admin password saved in this database, or add{' '}
+                  <code>ADMIN_PASSCODE</code> under Cloudflare Worker → <strong>Settings → Variables
+                  and Secrets</strong> (Type: <strong>Secret</strong>, not Build variables) to sync
+                  your login secret anytime.
+                </div>
+              )}
+
               <div>
                 <label className="block text-[11px] font-medium text-slate-400 mb-1">
                   Admin Email {bootstrapStatus.hasEnvPasscode ? '(optional when using synced secret)' : ''}
@@ -374,6 +397,7 @@ export const AdminConsolePage: React.FC = () => {
           <button
             type="button"
             onClick={() => {
+              apiFetch('/api/auth/logout', {method: 'POST'}).catch(() => {});
               setMemoryAuthToken(null);
               setAdminUser(null);
             }}

@@ -76,6 +76,28 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown> |
   }
 }
 
+function resolveGoogleOAuthCreds(env: Env): {
+  rawClientId: string;
+  clientId: string;
+  clientSecret: string;
+} {
+  const envMap = env as unknown as Record<string, unknown>;
+  const rawIdCandidate =
+    (typeof envMap.GOOGLE_CLIENT_ID === 'string' && envMap.GOOGLE_CLIENT_ID) ||
+    (typeof envMap.GOOGLE_OAUTH_CLIENT_ID === 'string' && envMap.GOOGLE_OAUTH_CLIENT_ID) ||
+    '';
+  const rawSecretCandidate =
+    (typeof envMap.GOOGLE_CLIENT_SECRET === 'string' && envMap.GOOGLE_CLIENT_SECRET) ||
+    (typeof envMap.GOOGLE_CLIENT_SECRET_ID === 'string' && envMap.GOOGLE_CLIENT_SECRET_ID) ||
+    '';
+
+  return {
+    rawClientId: rawIdCandidate,
+    clientId: cleanSecretValue(rawIdCandidate),
+    clientSecret: cleanSecretValue(rawSecretCandidate),
+  };
+}
+
 async function createOrLoginUserAndTrial(
   db: D1Database,
   env: Env,
@@ -280,15 +302,14 @@ export default {
           };
         });
 
+        const googleCreds = resolveGoogleOAuthCreds(env);
         return jsonResponse({
           baseCurrency: 'USD',
           settlementCurrency: 'GHS',
           exchangeRate: rate,
           plans: formattedPlans,
           paystackPublicKeyConfigured: Boolean(cleanSecretValue(env.PAYSTACK_PUBLIC_KEY)),
-          googleOAuthConfigured: Boolean(
-            cleanSecretValue(env.GOOGLE_CLIENT_ID) && cleanSecretValue(env.GOOGLE_CLIENT_SECRET)
-          ),
+          googleOAuthConfigured: Boolean(googleCreds.clientId && googleCreds.clientSecret),
         });
       }
 
@@ -317,9 +338,7 @@ export default {
       }
 
       if (pathname === '/api/diagnostics/oauth' && method === 'GET') {
-        const rawClientId = env.GOOGLE_CLIENT_ID ?? '';
-        const clientId = cleanSecretValue(rawClientId);
-        const clientSecret = cleanSecretValue(env.GOOGLE_CLIENT_SECRET);
+        const {rawClientId, clientId, clientSecret} = resolveGoogleOAuthCreds(env);
         const appUrlTrimmed = rawEnvAppUrl;
         const requestOrigin = url.origin.replace(/\/+$/, '');
         const computedRedirectUri = `${appBaseUrl}/api/auth/google/callback`;
@@ -328,6 +347,10 @@ export default {
           id.length <= 24
             ? `${id.slice(0, 4)}...${id.slice(-4)}`
             : `${id.slice(0, 12)}...${id.slice(-28)}`;
+        const presentEnvKeys = Object.entries(env as unknown as Record<string, unknown>)
+          .filter(([, val]) => typeof val === 'string' && val.trim().length > 0)
+          .map(([key]) => key)
+          .sort();
 
         const checks = [
           {
@@ -335,7 +358,7 @@ export default {
             level: !clientId ? 'fail' : !formatValid || rawClientId !== clientId ? 'warn' : 'pass',
             title: 'GOOGLE_CLIENT_ID configuration',
             detail: !clientId
-              ? 'GOOGLE_CLIENT_ID is missing in Cloudflare Worker secrets.'
+              ? 'GOOGLE_CLIENT_ID is missing from Worker runtime env. Add it as a Secret under Worker Settings → Variables and Secrets (not Build variables) and redeploy.'
               : !formatValid
                 ? `GOOGLE_CLIENT_ID is set (${maskClientId(clientId)}), but does not match *.apps.googleusercontent.com.`
                 : rawClientId !== clientId
@@ -347,8 +370,16 @@ export default {
             level: clientSecret ? 'pass' : 'fail',
             title: 'GOOGLE_CLIENT_SECRET configuration',
             detail: clientSecret
-              ? 'GOOGLE_CLIENT_SECRET is present in Cloudflare secrets.'
-              : 'GOOGLE_CLIENT_SECRET is missing in Cloudflare secrets.',
+              ? 'GOOGLE_CLIENT_SECRET is present in Worker runtime secrets.'
+              : 'GOOGLE_CLIENT_SECRET is missing from Worker runtime env. Add it as a Secret under Worker Settings → Variables and Secrets (not Build variables) and redeploy.',
+          },
+          {
+            id: 'admin_passcode',
+            level: cleanSecretValue(env.ADMIN_PASSCODE) ? 'pass' : 'warn',
+            title: 'ADMIN_PASSCODE synced admin secret',
+            detail: cleanSecretValue(env.ADMIN_PASSCODE)
+              ? 'ADMIN_PASSCODE is set and synced to /management login.'
+              : 'ADMIN_PASSCODE is not visible in Worker runtime env.',
           },
           {
             id: 'app_url_origin',
@@ -394,25 +425,26 @@ export default {
           googleClientIdFormatValid: formatValid,
           googleClientIdHasWhitespace: rawClientId !== clientId,
           googleClientSecretConfigured: Boolean(clientSecret),
+          adminPasscodeConfigured: Boolean(cleanSecretValue(env.ADMIN_PASSCODE)),
           sessionSecretConfigured: (env.SESSION_SECRET?.trim().length ?? 0) >= 16,
           geminiApiKeyConfigured: Boolean(cleanSecretValue(env.GEMINI_API_KEY)),
           paystackConfigured: Boolean(
             cleanSecretValue(env.PAYSTACK_SECRET_KEY) && cleanSecretValue(env.PAYSTACK_PUBLIC_KEY)
           ),
+          presentEnvKeys,
           checks,
         });
       }
 
       // ---------- AUTHENTICATION ----------
       if (pathname === '/api/auth/google/url' && method === 'GET') {
-        const clientId = cleanSecretValue(env.GOOGLE_CLIENT_ID);
-        const clientSecret = cleanSecretValue(env.GOOGLE_CLIENT_SECRET);
+        const {clientId, clientSecret} = resolveGoogleOAuthCreds(env);
         const redirectUri = `${appBaseUrl}/api/auth/google/callback`;
         if (!clientId || !clientSecret) {
           return jsonResponse({
             configured: false,
             redirectUri,
-            message: 'Google OAuth client credentials are not yet set in Cloudflare secrets.',
+            message: 'Google OAuth client credentials are not yet set in Cloudflare runtime Variables and Secrets.',
           });
         }
         const state = createSignedOAuthState(env);
@@ -469,8 +501,7 @@ export default {
 
         const code = url.searchParams.get('code') || '';
         const state = url.searchParams.get('state') || '';
-        const clientId = cleanSecretValue(env.GOOGLE_CLIENT_ID);
-        const clientSecret = cleanSecretValue(env.GOOGLE_CLIENT_SECRET);
+        const {clientId, clientSecret} = resolveGoogleOAuthCreds(env);
         if (!code || !clientId || !clientSecret) {
           return htmlReply(
             renderOAuthCallbackHtml({
