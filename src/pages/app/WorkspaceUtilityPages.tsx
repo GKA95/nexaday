@@ -30,7 +30,7 @@ interface TemplateSummary {
 }
 
 export const TemplatesPage: React.FC = () => {
-  const {entitlement, refreshWorkspaceData, showToast} = useAppStore();
+  const {user, entitlement, refreshWorkspaceData, showToast} = useAppStore();
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,9 +78,11 @@ export const TemplatesPage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {templates.map((tpl) => {
+            const isAdmin = user?.role && user.role !== 'customer';
             const locked =
-              (tpl.included_in_plan === 'pro' && entitlement?.planCode !== 'pro') ||
-              (tpl.included_in_plan === 'plus' && entitlement?.planCode === 'trial');
+              !isAdmin &&
+              ((tpl.included_in_plan === 'pro' && entitlement?.planCode !== 'pro') ||
+                (tpl.included_in_plan === 'plus' && entitlement?.planCode === 'trial'));
 
             return (
               <div

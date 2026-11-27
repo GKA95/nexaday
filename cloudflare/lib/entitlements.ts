@@ -9,6 +9,54 @@ import type {D1Database, Env, UserRow} from '../types.ts';
 import {getSystemSetting, trackAnalyticsEvent} from './db.ts';
 import {generateId, signOfflineEntitlement} from './security.ts';
 
+export function isAdminRole(role: string | undefined | null): boolean {
+  return (
+    role === 'super_admin' ||
+    role === 'billing_admin' ||
+    role === 'content_admin' ||
+    role === 'support_admin'
+  );
+}
+
+export function getAdminSelectedPlanCode(user: Pick<UserRow, 'preferences_json'>): PlanCode {
+  try {
+    const prefs = JSON.parse(user.preferences_json || '{}') as Record<string, unknown>;
+    const candidate = prefs?.adminPlanCode;
+    if (candidate === 'trial' || candidate === 'plus' || candidate === 'pro') {
+      return candidate;
+    }
+  } catch {
+    // Ignore malformed JSON and default to pro
+  }
+  return 'pro';
+}
+
+export function sanitizeUserForClient(u: UserRow) {
+  let preferences: Record<string, unknown> = {};
+  try {
+    preferences = JSON.parse(u.preferences_json || '{}') as Record<string, unknown>;
+  } catch {
+    preferences = {};
+  }
+  return {
+    id: u.id,
+    email: u.email,
+    displayName: u.display_name,
+    avatarUrl: u.avatar_url,
+    role: u.role,
+    occupation: u.occupation,
+    objectives: u.objectives,
+    workingHoursStart: u.working_hours_start,
+    workingHoursEnd: u.working_hours_end,
+    timezone: u.timezone,
+    theme: u.theme,
+    onboardingCompleted: u.onboarding_completed === 1,
+    referralCode: u.referral_code,
+    preferences,
+    createdAt: u.created_at,
+  };
+}
+
 export function normalizeEmail(email: string): string {
   const trimmed = email.trim().toLowerCase();
   const [local, domain] = trimmed.split('@');
@@ -165,7 +213,8 @@ export async function reserveAiCredits(
   userId: string,
   cost: number,
   operationId: string,
-  operationType: string
+  operationType: string,
+  options?: {isAdmin?: boolean}
 ): Promise<{ok: boolean; ledgerId?: string; balance: number}> {
   const nowIso = new Date().toISOString();
   const existing = await db
@@ -181,7 +230,7 @@ export async function reserveAiCredits(
   }
 
   const balance = await getAiCreditsBalance(db, userId);
-  if (balance < cost) {
+  if (!options?.isAdmin && balance < cost) {
     return {ok: false, balance};
   }
 
@@ -195,7 +244,7 @@ export async function reserveAiCredits(
     .bind(ledgerId, userId, -Math.abs(cost), operationId, operationType, nowIso)
     .run();
 
-  return {ok: true, ledgerId, balance: balance - cost};
+  return {ok: true, ledgerId, balance: Math.max(0, balance - cost)};
 }
 
 export async function finalizeAiCreditReservation(
@@ -256,6 +305,52 @@ export async function resolveUserEntitlement(
       storageLimitMb: 0,
       offlineToken: null,
       offlineTokenExpiresAt: null,
+    };
+  }
+
+  // Admin accounts receive immediate free access to all plans without payment
+  if (isAdminRole(user.role)) {
+    const adminPlanCode = getAdminSelectedPlanCode(user);
+    const plan =
+      (await getPlanByCode(db, adminPlanCode)) ||
+      (await getPlanByCode(db, 'pro')) ||
+      (await getPlanByCode(db, 'trial'))!;
+    const rawBalance = await getAiCreditsBalance(db, user.id);
+    const effectiveBalance = Math.max(rawBalance, plan.aiCreditsAllocation, 50);
+    const offlineTokenExpiresAt = new Date(nowMs + 7 * 24 * 3600 * 1000).toISOString();
+    const offlineToken = signOfflineEntitlement(
+      {
+        userId: user.id,
+        planCode: adminPlanCode,
+        accessState: 'active_subscription',
+        issuedAt: nowIso,
+        expiresAt: offlineTokenExpiresAt,
+      },
+      env
+    );
+
+    return {
+      userId: user.id,
+      role: user.role,
+      planCode: adminPlanCode,
+      planName: plan.name,
+      accessState: 'active_subscription',
+      hasProductivityAccess: true,
+      isTrial: false,
+      trialStartAt: null,
+      trialEndAt: null,
+      trialRemainingHours: 0,
+      subscriptionStartAt: nowIso,
+      subscriptionEndAt: null,
+      billingInterval: adminPlanCode === 'trial' ? 'trial' : 'monthly',
+      aiCreditsBalance: effectiveBalance,
+      aiCreditsMonthlyAllowance: plan.aiCreditsAllocation,
+      projectLimit: 9999,
+      goalLimit: 9999,
+      habitLimit: 9999,
+      storageLimitMb: plan.storageLimitMb,
+      offlineToken,
+      offlineTokenExpiresAt,
     };
   }
 

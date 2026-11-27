@@ -1,6 +1,8 @@
 import React, {useState} from 'react';
+import {AnimatePresence, motion} from 'motion/react';
 import {Download, Monitor, Smartphone, WifiOff, X} from 'lucide-react';
 import {useOnlineStatus, usePWAInstall} from '../lib/pwa';
+import {NEXA_EASE} from './MotionPrimitives';
 
 export const PWAInstallButton: React.FC<{
   variant?: 'primary' | 'outline' | 'compact';
@@ -32,20 +34,37 @@ export const PWAInstallButton: React.FC<{
       <button
         type="button"
         onClick={handleClick}
-        className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${baseStyles} ${className}`}
+        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${baseStyles} ${className}`}
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span>{isInstallable ? 'Install NexaDay' : 'Install App'}</span>
+        <span className={variant === 'compact' ? 'hidden xs:inline sm:inline' : ''}>
+          {isInstallable ? 'Install' : 'Install App'}
+        </span>
+        {variant === 'compact' && <span className="xs:hidden sm:hidden">Install</span>}
       </button>
 
-      {showGuide && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pwa-guide-title"
-        >
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-800 p-6 shadow-xl">
+      <AnimatePresence>
+        {showGuide && (
+          <motion.div
+            initial={{opacity: 0}}
+            animate={{opacity: 1}}
+            exit={{opacity: 0}}
+            transition={{duration: 0.18}}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pwa-guide-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowGuide(false);
+            }}
+          >
+            <motion.div
+              initial={{opacity: 0, y: 24, scale: 0.97}}
+              animate={{opacity: 1, y: 0, scale: 1}}
+              exit={{opacity: 0, y: 24, scale: 0.97}}
+              transition={{duration: 0.24, ease: NEXA_EASE}}
+              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-800 p-6 shadow-xl"
+            >
             <div className="flex items-center justify-between gap-4">
               <h3
                 id="pwa-guide-title"
@@ -116,9 +135,10 @@ export const PWAInstallButton: React.FC<{
             >
               Done
             </button>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 };

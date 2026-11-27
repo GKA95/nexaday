@@ -1,10 +1,11 @@
 import React, {useEffect, useState} from 'react';
 import {Link, Navigate, useSearchParams} from 'react-router-dom';
-import {CheckCircle2, Download, Printer} from 'lucide-react';
-import type {EntitlementSummary, ExchangeRateInfo} from '../../../shared/types';
+import {CheckCircle2, Download, Moon, Printer, Sun} from 'lucide-react';
+import type {EntitlementSummary, ExchangeRateInfo, PlanCode} from '../../../shared/types';
 import {BrandLogo} from '../../components/BrandLogo';
+import {PageTransition} from '../../components/MotionPrimitives';
 import {apiFetch} from '../../lib/api';
-import {useAppStore} from '../../store/useAppStore';
+import {type ClientUser, useAppStore} from '../../store/useAppStore';
 
 interface OrderRow {
   id: string;
@@ -24,12 +25,23 @@ interface OrderRow {
 }
 
 export const BillingPage: React.FC = () => {
-  const {authenticated, authLoading, user, entitlement, bootstrapAuth} = useAppStore();
+  const {
+    authenticated,
+    authLoading,
+    user,
+    entitlement,
+    isDark,
+    toggleTheme,
+    setSessionFromAuth,
+    showToast,
+    bootstrapAuth,
+  } = useAppStore();
   const [searchParams] = useSearchParams();
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [switchingPlan, setSwitchingPlan] = useState(false);
 
   const loadBilling = async () => {
     const res = await apiFetch<{
@@ -61,6 +73,26 @@ export const BillingPage: React.FC = () => {
 
   if (authLoading) return null;
   if (!authenticated || !user || !entitlement) return <Navigate to="/auth" replace />;
+
+  const isAdmin = user.role !== 'customer';
+
+  const handleAdminPlanSwitch = async (planCode: PlanCode) => {
+    setSwitchingPlan(true);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        user: ClientUser;
+        entitlement: EntitlementSummary;
+      }>('/api/admin/active-plan', {
+        method: 'POST',
+        body: JSON.stringify({planCode}),
+      });
+      await setSessionFromAuth(res.user, res.entitlement);
+      showToast(`Activated free ${res.entitlement.planName} access`);
+    } finally {
+      setSwitchingPlan(false);
+    }
+  };
 
   const handleCancelRenewal = async () => {
     setCancelling(true);
@@ -101,21 +133,29 @@ export const BillingPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] text-[#101828] dark:text-slate-100 px-4 py-8">
-      <div className="max-w-5xl mx-auto space-y-6">
+      <PageTransition className="max-w-5xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <BrandLogo heightClass="h-8" />
-          <div className="flex items-center gap-3 text-xs font-medium">
+          <div className="flex items-center gap-2 sm:gap-3 text-xs font-medium">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
             {entitlement.hasProductivityAccess ? (
               <Link
                 to="/app"
-                className="px-4 py-2 rounded-xl bg-[#101828] dark:bg-[#2563EB] text-white"
+                className="px-4 py-2 rounded-xl bg-[#101828] dark:bg-[#2563EB] text-white min-h-[40px] flex items-center"
               >
                 Back to Workspace
               </Link>
             ) : (
               <Link
                 to="/upgrade"
-                className="px-4 py-2 rounded-xl bg-[#2563EB] text-white"
+                className="px-4 py-2 rounded-xl bg-[#2563EB] text-white min-h-[40px] flex items-center"
               >
                 Upgrade to Unlock
               </Link>
@@ -177,7 +217,37 @@ export const BillingPage: React.FC = () => {
             </div>
           )}
 
-          {entitlement.accessState === 'active_subscription' && (
+          {isAdmin && (
+            <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs">
+                <div className="font-bold text-[#2563EB] dark:text-blue-400">
+                  Admin Free Plan Access
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 mt-0.5">
+                  Switch active plan freely anytime without payment.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(['trial', 'plus', 'pro'] as PlanCode[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    disabled={switchingPlan}
+                    onClick={() => handleAdminPlanSwitch(code)}
+                    className={`px-3 py-2 rounded-xl text-xs font-semibold capitalize min-h-[38px] ${
+                      entitlement.planCode === code
+                        ? 'bg-[#2563EB] text-white'
+                        : 'bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!isAdmin && entitlement.accessState === 'active_subscription' && (
             <div className="pt-2">
               <button
                 type="button"
@@ -258,7 +328,7 @@ export const BillingPage: React.FC = () => {
             </div>
           )}
         </div>
-      </div>
+      </PageTransition>
     </div>
   );
 };

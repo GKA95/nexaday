@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
+import {InteractiveCard, StaggerGroup, StaggerItem} from '../../components/MotionPrimitives';
 import {PublicLayout} from '../../components/PublicLayout';
 import {PWAInstallButton} from '../../components/PWAInstallButton';
 import {apiFetch} from '../../lib/api';
@@ -26,7 +27,7 @@ export const FeaturesPage: React.FC = () => (
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <StaggerGroup className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {[
           {
             title: 'NexaDay Idea Vault',
@@ -53,17 +54,16 @@ export const FeaturesPage: React.FC = () => (
             body: 'Download full JSON, CSV tasks/ideas, .ICS calendars, or Web Crypto AES-GCM password-encrypted backups anytime.',
           },
         ].map((f) => (
-          <div
-            key={f.title}
-            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6"
-          >
-            <h2 className="text-lg font-bold text-[#101828] dark:text-white">{f.title}</h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {f.body}
-            </p>
-          </div>
+          <StaggerItem key={f.title}>
+            <InteractiveCard className="h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6">
+              <h2 className="text-lg font-bold text-[#101828] dark:text-white">{f.title}</h2>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {f.body}
+              </p>
+            </InteractiveCard>
+          </StaggerItem>
         ))}
-      </div>
+      </StaggerGroup>
     </div>
   </PublicLayout>
 );

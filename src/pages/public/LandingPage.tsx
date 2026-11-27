@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {motion} from 'motion/react';
+import {AnimatePresence, motion} from 'motion/react';
 import {
   ArrowRight,
   BarChart3,
@@ -17,6 +17,13 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type {ExchangeRateInfo, PlanDefinition} from '../../../shared/types';
+import {
+  InteractiveCard,
+  NEXA_EASE,
+  RevealSection,
+  StaggerGroup,
+  StaggerItem,
+} from '../../components/MotionPrimitives';
 import {PublicLayout} from '../../components/PublicLayout';
 import {PWAInstallButton} from '../../components/PWAInstallButton';
 import {apiFetch} from '../../lib/api';
@@ -115,7 +122,7 @@ export const LandingPage: React.FC = () => {
             <motion.div
               initial={{opacity: 0, y: 12}}
               animate={{opacity: 1, y: 0}}
-              transition={{duration: 0.35}}
+              transition={{duration: 0.32, ease: NEXA_EASE}}
               className="lg:col-span-6 space-y-6"
             >
               <p className="text-sm font-semibold text-[#2563EB] dark:text-blue-400">
@@ -153,13 +160,18 @@ export const LandingPage: React.FC = () => {
             </motion.div>
 
             {/* Interactive Product Preview (Clearly Labeled Illustrative Preview) */}
-            <div className="lg:col-span-6">
+            <motion.div
+              initial={{opacity: 0, y: 16}}
+              animate={{opacity: 1, y: 0}}
+              transition={{duration: 0.36, delay: 0.08, ease: NEXA_EASE}}
+              className="lg:col-span-6"
+            >
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] shadow-sm overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
                   <span className="text-xs font-semibold text-[#101828] dark:text-white">
                     Signature Workflow · Illustrative Interactive Preview
                   </span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
                     Step {previewStage + 1} of 4
                   </span>
                 </div>
@@ -182,20 +194,29 @@ export const LandingPage: React.FC = () => {
                     ))}
                   </div>
 
-                  <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#0B1220] border border-slate-200 dark:border-slate-800 p-5 space-y-2.5">
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {workflowStages[previewStage].meta}
-                    </div>
-                    <h3 className="text-lg font-bold text-[#101828] dark:text-white">
-                      {workflowStages[previewStage].title}
-                    </h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {workflowStages[previewStage].detail}
-                    </p>
-                  </div>
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={previewStage}
+                      initial={{opacity: 0, y: 6}}
+                      animate={{opacity: 1, y: 0}}
+                      exit={{opacity: 0, y: -6}}
+                      transition={{duration: 0.2, ease: NEXA_EASE}}
+                      className="rounded-xl bg-[#F8FAFC] dark:bg-[#0B1220] border border-slate-200 dark:border-slate-800 p-5 space-y-2.5"
+                    >
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {workflowStages[previewStage].meta}
+                      </div>
+                      <h3 className="text-lg font-bold text-[#101828] dark:text-white">
+                        {workflowStages[previewStage].title}
+                      </h3>
+                      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {workflowStages[previewStage].detail}
+                      </p>
+                    </motion.div>
+                  </AnimatePresence>
                 </div>
               </div>
-            </div>
+            </motion.div>
           </div>
         </div>
       </section>
@@ -206,7 +227,7 @@ export const LandingPage: React.FC = () => {
         className="py-16 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828]"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl">
+          <RevealSection className="max-w-2xl">
             <h2 className="text-2xl sm:text-3xl font-bold text-[#101828] dark:text-white text-balance">
               Everything required to move from spontaneous thought to measurable execution.
             </h2>
@@ -214,9 +235,9 @@ export const LandingPage: React.FC = () => {
               Built mobile-first so you can capture ideas on the move, plan your mornings on desktop,
               and stay productive even on unstable internet connections.
             </p>
-          </div>
+          </RevealSection>
 
-          <div className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <StaggerGroup className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[
               {
                 icon: Lightbulb,
@@ -251,21 +272,20 @@ export const LandingPage: React.FC = () => {
             ].map((item) => {
               const Icon = item.icon;
               return (
-                <div
-                  key={item.title}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 bg-[#F8FAFC] dark:bg-[#0B1220]"
-                >
-                  <Icon className="w-6 h-6 text-[#2563EB] dark:text-blue-400" />
-                  <h3 className="mt-4 text-lg font-semibold text-[#101828] dark:text-white">
-                    {item.title}
-                  </h3>
-                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {item.desc}
-                  </p>
-                </div>
+                <StaggerItem key={item.title}>
+                  <InteractiveCard className="h-full rounded-2xl border border-slate-200 dark:border-slate-800 p-6 bg-[#F8FAFC] dark:bg-[#0B1220] hover:border-[#2563EB]/50 transition-colors">
+                    <Icon className="w-6 h-6 text-[#2563EB] dark:text-blue-400" />
+                    <h3 className="mt-4 text-lg font-semibold text-[#101828] dark:text-white">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {item.desc}
+                    </p>
+                  </InteractiveCard>
+                </StaggerItem>
               );
             })}
-          </div>
+          </StaggerGroup>
         </div>
       </section>
 
@@ -315,7 +335,7 @@ export const LandingPage: React.FC = () => {
             </p>
           )}
 
-          <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+          <StaggerGroup className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
             {plans.map((plan) => {
               const usdPrice =
                 plan.code === 'trial'
@@ -332,65 +352,66 @@ export const LandingPage: React.FC = () => {
               const isPro = plan.code === 'pro';
 
               return (
-                <div
-                  key={plan.id}
-                  className={`rounded-2xl p-6 flex flex-col justify-between border ${
-                    isPro
-                      ? 'border-[#2563EB] bg-white dark:bg-[#101828] shadow-sm'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828]'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-bold text-[#101828] dark:text-white">
-                        {plan.name}
-                      </h3>
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        {plan.code === 'trial' ? '168 hours' : annual ? 'Per year' : 'Per month'}
-                      </span>
-                    </div>
-
-                    <div className="mt-4 flex items-baseline gap-2">
-                      <span className="text-3xl font-extrabold text-[#101828] dark:text-white tabular-nums">
-                        USD {usdPrice}
-                      </span>
-                      {ghsPrice !== null && ghsPrice > 0 && (
-                        <span className="text-sm font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                          (≈ GHS {ghsPrice.toFixed(2)})
-                        </span>
-                      )}
-                    </div>
-
-                    <ul className="mt-6 space-y-2.5 text-sm text-slate-600 dark:text-slate-300">
-                      {plan.features.map((f) => (
-                        <li key={f} className="flex items-start gap-2.5">
-                          <Check className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
-                          <span>{f}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <Link
-                    to="/auth?mode=trial"
-                    className={`mt-8 w-full min-h-[44px] rounded-xl flex items-center justify-center text-sm font-semibold transition-colors ${
-                      plan.code === 'trial'
-                        ? 'bg-[#101828] dark:bg-slate-800 text-white hover:opacity-90'
-                        : 'bg-[#2563EB] text-white hover:bg-blue-700'
+                <StaggerItem key={plan.id}>
+                  <InteractiveCard
+                    className={`h-full rounded-2xl p-6 flex flex-col justify-between border ${
+                      isPro
+                        ? 'border-[#2563EB] bg-white dark:bg-[#101828] shadow-sm'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828]'
                     }`}
                   >
-                    {plan.code === 'trial' ? 'Start Free Trial' : 'Start with 7-Day Free Trial'}
-                  </Link>
-                </div>
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-lg font-bold text-[#101828] dark:text-white">
+                          {plan.name}
+                        </h3>
+                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          {plan.code === 'trial' ? '168 hours' : annual ? 'Per year' : 'Per month'}
+                        </span>
+                      </div>
+
+                      <div className="mt-4 flex items-baseline gap-2">
+                        <span className="text-3xl font-extrabold text-[#101828] dark:text-white tabular-nums">
+                          USD {usdPrice}
+                        </span>
+                        {ghsPrice !== null && ghsPrice > 0 && (
+                          <span className="text-sm font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                            (≈ GHS {ghsPrice.toFixed(2)})
+                          </span>
+                        )}
+                      </div>
+
+                      <ul className="mt-6 space-y-2.5 text-sm text-slate-600 dark:text-slate-300">
+                        {plan.features.map((f) => (
+                          <li key={f} className="flex items-start gap-2.5">
+                            <Check className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
+                            <span>{f}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <Link
+                      to="/auth?mode=trial"
+                      className={`mt-8 w-full min-h-[44px] rounded-xl flex items-center justify-center text-sm font-semibold transition-colors ${
+                        plan.code === 'trial'
+                          ? 'bg-[#101828] dark:bg-slate-800 text-white hover:opacity-90'
+                          : 'bg-[#2563EB] text-white hover:bg-blue-700'
+                      }`}
+                    >
+                      {plan.code === 'trial' ? 'Start Free Trial' : 'Start with 7-Day Free Trial'}
+                    </Link>
+                  </InteractiveCard>
+                </StaggerItem>
               );
             })}
-          </div>
+          </StaggerGroup>
         </div>
       </section>
 
       {/* Privacy & PWA Install Guarantee */}
       <section className="py-14 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+        <RevealSection className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="flex items-start gap-4">
             <ShieldCheck className="w-6 h-6 text-[#16A34A] shrink-0 mt-0.5" />
             <div>
@@ -427,12 +448,12 @@ export const LandingPage: React.FC = () => {
               </p>
             </div>
           </div>
-        </div>
+        </RevealSection>
       </section>
 
       {/* FAQ */}
       <section className="py-16 border-t border-slate-200 dark:border-slate-800">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+        <RevealSection className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
           <h2 className="text-2xl sm:text-3xl font-bold text-[#101828] dark:text-white text-center">
             Frequently Asked Questions
           </h2>
@@ -449,20 +470,30 @@ export const LandingPage: React.FC = () => {
                 >
                   <span>{item.q}</span>
                   <ChevronDown
-                    className={`w-4 h-4 shrink-0 transition-transform ${
+                    className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
                       openFaq === i ? 'rotate-180' : ''
                     }`}
                   />
                 </button>
-                {openFaq === i && (
-                  <div className="px-5 pb-4 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {item.a}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {openFaq === i && (
+                    <motion.div
+                      initial={{opacity: 0, height: 0}}
+                      animate={{opacity: 1, height: 'auto'}}
+                      exit={{opacity: 0, height: 0}}
+                      transition={{duration: 0.22, ease: NEXA_EASE}}
+                      className="overflow-hidden"
+                    >
+                      <div className="px-5 pb-4 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {item.a}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             ))}
           </div>
-        </div>
+        </RevealSection>
       </section>
     </PublicLayout>
   );

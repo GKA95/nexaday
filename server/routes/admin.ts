@@ -2,7 +2,14 @@ import {Router} from 'express';
 import {z} from 'zod';
 import {refundPaidOrderAdmin} from '../billing.ts';
 import {getDb, getSystemSetting, setSystemSetting, writeAuditLog} from '../db.ts';
-import {getActivePlans, normalizeEmail, type UserRow} from '../entitlements.ts';
+import {
+  getActivePlans,
+  getAdminSelectedPlanCode,
+  normalizeEmail,
+  resolveUserEntitlement,
+  sanitizeUserForClient,
+  type UserRow,
+} from '../entitlements.ts';
 import {
   getLatestApprovedExchangeRate,
   refreshUsdToGhsRate,
@@ -114,6 +121,7 @@ adminRouter.post('/login', rateLimit(15, 60_000), async (req, res) => {
   const schema = z.object({
     email: z.string().trim().optional(),
     password: z.string().min(1, 'Admin secret or password is required.').max(256),
+    selectedPlan: z.enum(['trial', 'plus', 'pro']).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -133,6 +141,22 @@ adminRouter.post('/login', rateLimit(15, 60_000), async (req, res) => {
 
   const envPasscode = cleanSecretValue(process.env.ADMIN_PASSCODE);
   const envMatch = Boolean(envPasscode && timingSafeStringEqual(parsed.data.password, envPasscode));
+
+  const persistAdminPlanAndCompleteOnboarding = (targetUser: UserRow): UserRow => {
+    const chosenPlan = parsed.data.selectedPlan ?? getAdminSelectedPlanCode(targetUser);
+    let currentPrefs: Record<string, unknown> = {};
+    try {
+      currentPrefs = JSON.parse(targetUser.preferences_json || '{}') as Record<string, unknown>;
+    } catch {
+      currentPrefs = {};
+    }
+    const mergedPrefs = {...currentPrefs, adminPlanCode: chosenPlan};
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      'UPDATE users SET onboarding_completed = 1, preferences_json = ?, updated_at = ? WHERE id = ?'
+    ).run(JSON.stringify(mergedPrefs), nowIso, targetUser.id);
+    return db.prepare('SELECT * FROM users WHERE id = ?').get(targetUser.id) as unknown as UserRow;
+  };
 
   if (envMatch) {
     if (!user) {
@@ -164,18 +188,34 @@ adminRouter.post('/login', rateLimit(15, 60_000), async (req, res) => {
       writeAuditLog(userId, 'SUPER_ADMIN_AUTO_PROVISIONED', 'users', userId, 'Synced ADMIN_PASSCODE login');
     }
 
+    const updatedUser = persistAdminPlanAndCompleteOnboarding(user);
+    const entitlement = resolveUserEntitlement(updatedUser);
     const token = generateToken(32);
     const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
     db.prepare(
       'INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(generateId('ses'), user.id, sha256Hex(token), 'Admin Console (Secret Sync)', expiresAt, new Date().toISOString());
+    ).run(
+      generateId('ses'),
+      updatedUser.id,
+      sha256Hex(token),
+      'Admin Console (Secret Sync)',
+      expiresAt,
+      new Date().toISOString()
+    );
 
     setSessionCookie(res, token, 8 * 3600);
-    writeAuditLog(user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'Synced ADMIN_PASSCODE login');
+    writeAuditLog(
+      updatedUser.id,
+      'ADMIN_LOGIN',
+      'sessions',
+      updatedUser.id,
+      `Synced ADMIN_PASSCODE login (plan=${entitlement.planCode})`
+    );
     return res.json({
       ok: true,
       token,
-      user: {id: user.id, email: user.email, role: user.role, displayName: user.display_name},
+      user: sanitizeUserForClient(updatedUser),
+      entitlement,
     });
   }
 
@@ -208,24 +248,73 @@ adminRouter.post('/login', rateLimit(15, 60_000), async (req, res) => {
     });
   }
 
+  const updatedUser = persistAdminPlanAndCompleteOnboarding(user);
+  const entitlement = resolveUserEntitlement(updatedUser);
   const token = generateToken(32);
   const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
   db.prepare(
     'INSERT INTO sessions (id, user_id, token_hash, device_label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(generateId('ses'), user.id, sha256Hex(token), 'Admin Console', expiresAt, new Date().toISOString());
+  ).run(generateId('ses'), updatedUser.id, sha256Hex(token), 'Admin Console', expiresAt, new Date().toISOString());
 
   setSessionCookie(res, token, 8 * 3600);
-  writeAuditLog(user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'Password login (MFA disabled)');
+  writeAuditLog(
+    updatedUser.id,
+    'ADMIN_LOGIN',
+    'sessions',
+    updatedUser.id,
+    `Password login (MFA disabled, plan=${entitlement.planCode})`
+  );
   res.json({
     ok: true,
     token,
-    user: {id: user.id, email: user.email, role: user.role, displayName: user.display_name},
+    user: sanitizeUserForClient(updatedUser),
+    entitlement,
   });
 });
 
 // Require authenticated admin role for all routes below
 adminRouter.use(requireAuth);
 adminRouter.use(requireAdminRole);
+
+adminRouter.post('/active-plan', (req: AuthedRequest, res) => {
+  const schema = z.object({
+    planCode: z.enum(['trial', 'plus', 'pro']),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({error: 'INVALID_INPUT', message: 'Select trial, plus, or pro.'});
+  }
+  const db = getDb();
+  const currentUser = req.user!;
+  let currentPrefs: Record<string, unknown> = {};
+  try {
+    currentPrefs = JSON.parse(currentUser.preferences_json || '{}') as Record<string, unknown>;
+  } catch {
+    currentPrefs = {};
+  }
+  const mergedPrefs = {...currentPrefs, adminPlanCode: parsed.data.planCode};
+  const nowIso = new Date().toISOString();
+  db.prepare(
+    'UPDATE users SET onboarding_completed = 1, preferences_json = ?, updated_at = ? WHERE id = ?'
+  ).run(JSON.stringify(mergedPrefs), nowIso, currentUser.id);
+
+  const updatedUser = db
+    .prepare('SELECT * FROM users WHERE id = ?')
+    .get(currentUser.id) as unknown as UserRow;
+  const entitlement = resolveUserEntitlement(updatedUser);
+  writeAuditLog(
+    updatedUser.id,
+    'ADMIN_PLAN_SWITCHED',
+    'users',
+    updatedUser.id,
+    `Switched admin free access plan to ${parsed.data.planCode}`
+  );
+  res.json({
+    ok: true,
+    user: sanitizeUserForClient(updatedUser),
+    entitlement,
+  });
+});
 
 adminRouter.get('/security-status', (req: AuthedRequest, res) => {
   const db = getDb();

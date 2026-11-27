@@ -1317,14 +1317,15 @@ productivityRouter.post('/templates/apply/:id', (req: AuthedRequest, res) => {
     | undefined;
   if (!tpl) return res.status(404).json({error: 'TEMPLATE_NOT_FOUND'});
 
+  const isAdmin = req.user!.role !== 'customer';
   const planCode = req.entitlement!.planCode;
-  if (tpl.included_in_plan === 'pro' && planCode !== 'pro') {
+  if (!isAdmin && tpl.included_in_plan === 'pro' && planCode !== 'pro') {
     return res.status(403).json({
       error: 'UPGRADE_REQUIRED',
       message: 'This template requires NexaDay Pro.',
     });
   }
-  if (tpl.included_in_plan === 'plus' && planCode === 'trial') {
+  if (!isAdmin && tpl.included_in_plan === 'plus' && planCode === 'trial') {
     return res.status(403).json({
       error: 'UPGRADE_REQUIRED',
       message: 'This template is included in NexaDay Plus and Pro.',

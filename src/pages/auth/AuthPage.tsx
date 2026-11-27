@@ -1,8 +1,9 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom';
-import {ArrowRight, Eye, EyeOff} from 'lucide-react';
+import {ArrowRight, Eye, EyeOff, Moon, Sun} from 'lucide-react';
 import type {EntitlementSummary} from '../../../shared/types';
 import {BrandLogo} from '../../components/BrandLogo';
+import {PageTransition} from '../../components/MotionPrimitives';
 import {apiFetch} from '../../lib/api';
 import {type ClientUser, useAppStore} from '../../store/useAppStore';
 
@@ -37,7 +38,7 @@ const GoogleGlyph: React.FC = () => (
 );
 
 export const AuthPage: React.FC = () => {
-  const {authenticated, entitlement, setSessionFromAuth} = useAppStore();
+  const {authenticated, entitlement, setSessionFromAuth, isDark, toggleTheme} = useAppStore();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const mode = searchParams.get('mode') === 'trial' ? 'trial' : 'login';
@@ -295,8 +296,18 @@ export const AuthPage: React.FC = () => {
     mode === 'trial' && confirmPassword.length > 0 && password !== confirmPassword;
 
   return (
-    <div className="min-h-screen flex flex-col justify-center bg-[#F8FAFC] dark:bg-[#0B1220] px-4 py-10">
-      <div className="max-w-[420px] w-full mx-auto space-y-6">
+    <div className="min-h-screen flex flex-col justify-center bg-[#F8FAFC] dark:bg-[#0B1220] px-4 py-8 sm:py-10 relative">
+      <div className="max-w-[420px] w-full mx-auto flex justify-end mb-2">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+        >
+          {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+        </button>
+      </div>
+      <PageTransition className="max-w-[420px] w-full mx-auto space-y-6">
         <div className="text-center space-y-2">
           <Link to="/" className="inline-flex justify-center">
             <BrandLogo heightClass="h-8" />
@@ -520,7 +531,7 @@ export const AuthPage: React.FC = () => {
           </Link>
           .
         </p>
-      </div>
+      </PageTransition>
     </div>
   );
 };

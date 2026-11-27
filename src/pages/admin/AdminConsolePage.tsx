@@ -1,23 +1,32 @@
 import React, {useEffect, useState} from 'react';
+import {Link, useNavigate} from 'react-router-dom';
 import {
   Activity,
   Bot,
+  Check,
   Copy,
   CreditCard,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
   HelpCircle,
   KeyRound,
   Lock,
+  Moon,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  Sun,
   Tag,
   Users,
 } from 'lucide-react';
+import type {EntitlementSummary, PlanCode} from '../../../shared/types';
 import {BrandLogo} from '../../components/BrandLogo';
+import {PageTransition} from '../../components/MotionPrimitives';
 import {apiFetch, setMemoryAuthToken} from '../../lib/api';
+import {type ClientUser, useAppStore} from '../../store/useAppStore';
 import {DiagnosticsPanel} from '../public/DiagnosticsPage';
 
 type AdminTab =
@@ -41,18 +50,16 @@ interface BootstrapStatus {
 }
 
 export const AdminConsolePage: React.FC = () => {
+  const navigate = useNavigate();
+  const {isDark, toggleTheme, entitlement, setSessionFromAuth, showToast, logout} = useAppStore();
+
   const [statusLoading, setStatusLoading] = useState(true);
   const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus>({
     hasSuperAdmin: true,
     hasEnvPasscode: false,
     mfaEnabled: false,
   });
-  const [adminUser, setAdminUser] = useState<{
-    id: string;
-    email: string;
-    role: string;
-    displayName: string;
-  } | null>(null);
+  const [adminUser, setAdminUser] = useState<ClientUser | null>(null);
 
   // First-run bootstrap state (no MFA/TOTP)
   const [setupEmail, setSetupEmail] = useState('');
@@ -63,6 +70,9 @@ export const AdminConsolePage: React.FC = () => {
   // Login state (password or synced ADMIN_PASSCODE secret, no TOTP)
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [selectedPlan, setSelectedPlan] = useState<PlanCode>('pro');
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const [switchingPlan, setSwitchingPlan] = useState(false);
   const [showLoginSecret, setShowLoginSecret] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -111,16 +121,20 @@ export const AdminConsolePage: React.FC = () => {
         apiFetch<BootstrapStatus>('/api/admin/bootstrap-status'),
         apiFetch<{
           authenticated: boolean;
-          user: {id: string; email: string; role: string; displayName: string} | null;
-        }>('/api/auth/me').catch(() => ({authenticated: false, user: null})),
+          user: ClientUser | null;
+          entitlement: EntitlementSummary | null;
+        }>('/api/auth/me').catch(() => ({authenticated: false, user: null, entitlement: null})),
       ]);
       setBootstrapStatus(st);
       if (
         me.authenticated &&
         me.user &&
+        me.entitlement &&
         ['super_admin', 'billing_admin', 'content_admin', 'support_admin'].includes(me.user.role)
       ) {
         setAdminUser(me.user);
+        setSelectedPlan(me.entitlement.planCode);
+        await setSessionFromAuth(me.user, me.entitlement);
       }
     } finally {
       setStatusLoading(false);
@@ -203,52 +217,108 @@ export const AdminConsolePage: React.FC = () => {
     }
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performAdminLogin = async (openWorkspaceImmediately: boolean) => {
     setAuthError(null);
+    setLoginSubmitting(true);
     try {
       const res = await apiFetch<{
         ok: boolean;
         token: string;
-        user: {id: string; email: string; role: string; displayName: string};
+        user: ClientUser;
+        entitlement: EntitlementSummary;
       }>('/api/admin/login', {
         method: 'POST',
         body: JSON.stringify({
           email: loginEmail.trim() || undefined,
           password: loginPassword,
+          selectedPlan,
         }),
       });
       setMemoryAuthToken(res.token);
       setAdminUser(res.user);
+      await setSessionFromAuth(res.user, res.entitlement, res.token);
+      showToast(`Signed in with free ${res.entitlement.planName} access`);
+      if (openWorkspaceImmediately) {
+        navigate('/app');
+      }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await performAdminLogin(true);
+  };
+
+  const handleSwitchAdminPlan = async (planCode: PlanCode) => {
+    setSwitchingPlan(true);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        user: ClientUser;
+        entitlement: EntitlementSummary;
+      }>('/api/admin/active-plan', {
+        method: 'POST',
+        body: JSON.stringify({planCode}),
+      });
+      setAdminUser(res.user);
+      setSelectedPlan(res.entitlement.planCode);
+      await setSessionFromAuth(res.user, res.entitlement);
+      setFeedback(`Free admin access switched to ${res.entitlement.planName}.`);
+      showToast(`Switched to free ${res.entitlement.planName}`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Could not switch admin plan.');
+    } finally {
+      setSwitchingPlan(false);
     }
   };
 
   if (statusLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-300 text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1220] text-slate-600 dark:text-slate-300 text-sm">
         Checking management console state...
       </div>
     );
   }
 
+  const adminPlanOptions: Array<{code: PlanCode; label: string; subtitle: string}> = [
+    {code: 'pro', label: 'NexaDay Pro', subtitle: 'All features & templates'},
+    {code: 'plus', label: 'NexaDay Plus', subtitle: 'Core productivity & AI'},
+    {code: 'trial', label: 'Trial Tier', subtitle: 'Starter plan view'},
+  ];
+
   if (!adminUser) {
     const showBootstrapForm = !bootstrapStatus.hasSuperAdmin && !bootstrapStatus.hasEnvPasscode;
 
     return (
-      <div className="min-h-screen bg-[#0B1220] text-slate-100 flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#101828] p-7 space-y-6 shadow-2xl">
-          <div className="flex items-center justify-between">
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] text-[#101828] dark:text-slate-100 flex items-center justify-center px-4 py-8">
+        <PageTransition className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 sm:p-7 space-y-5 shadow-xl">
+          <div className="flex items-center justify-between gap-2">
             <BrandLogo heightClass="h-7" />
-            <span className="text-xs font-semibold text-blue-400">Operations Console</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-[#2563EB] dark:text-blue-400">
+                Admin Portal
+              </span>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              >
+                {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           {showBootstrapForm ? (
             <form onSubmit={handleBootstrap} className="space-y-4">
               <div>
                 <h1 className="text-lg font-bold">Initial Super Admin Setup</h1>
-                <p className="text-xs text-slate-400 mt-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   First-run setup (MFA/TOTP disabled). Alternatively, configure{' '}
                   <code>ADMIN_PASSCODE</code> in Cloudflare Secrets to sign in directly anytime.
                 </p>
@@ -258,7 +328,7 @@ export const AdminConsolePage: React.FC = () => {
                 value={setupEmail}
                 onChange={(e) => setSetupEmail(e.target.value)}
                 placeholder="Admin Email"
-                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 text-sm"
                 required
               />
               <input
@@ -266,7 +336,7 @@ export const AdminConsolePage: React.FC = () => {
                 value={setupName}
                 onChange={(e) => setSetupName(e.target.value)}
                 placeholder="Full Name"
-                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 text-sm"
                 required
               />
               <input
@@ -275,10 +345,10 @@ export const AdminConsolePage: React.FC = () => {
                 onChange={(e) => setSetupPassword(e.target.value)}
                 placeholder="Admin Secret / Passphrase (8+ chars)"
                 minLength={8}
-                className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 text-sm"
                 required
               />
-              {authError && <p className="text-xs text-red-400">{authError}</p>}
+              {authError && <p className="text-xs text-red-500">{authError}</p>}
               <button
                 type="submit"
                 className="w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-semibold"
@@ -290,34 +360,33 @@ export const AdminConsolePage: React.FC = () => {
             <form onSubmit={handleLogin} className="space-y-4">
               <div>
                 <h1 className="text-lg font-bold flex items-center gap-2">
-                  <KeyRound className="w-5 h-5 text-blue-400" />
+                  <KeyRound className="w-5 h-5 text-[#2563EB] dark:text-blue-400" />
                   <span>Super Admin Sign In</span>
                 </h1>
-                <p className="text-xs text-slate-400 mt-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   {bootstrapStatus.hasEnvPasscode
-                    ? 'Environment secret (ADMIN_PASSCODE) is synced. Enter your admin secret below (MFA disabled).'
-                    : 'Sign in with your administrator email and secret/password (MFA disabled).'}
+                    ? 'ADMIN_PASSCODE secret synced. Pick any plan below for immediate free admin access.'
+                    : 'Sign in with your administrator email and secret/password for immediate free plan access.'}
                 </p>
               </div>
 
               {bootstrapSuccess && (
-                <div className="rounded-xl border border-emerald-700 bg-emerald-950/40 p-3 text-xs text-emerald-300">
-                  Super Admin account created. Sign in below to enter the management console.
+                <div className="rounded-xl border border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/40 p-3 text-xs text-emerald-700 dark:text-emerald-300">
+                  Super Admin account created. Sign in below to launch your plan or console.
                 </div>
               )}
 
               {!bootstrapStatus.hasEnvPasscode && bootstrapStatus.hasSuperAdmin && (
-                <div className="rounded-xl border border-amber-800/70 bg-amber-950/30 p-3 text-[11px] text-amber-200 leading-relaxed">
+                <div className="rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 p-3 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
                   <strong>ADMIN_PASSCODE</strong> is not currently detected in this runtime&apos;s
                   secrets. Sign in with the admin password saved in this database, or add{' '}
                   <code>ADMIN_PASSCODE</code> under Cloudflare Worker → <strong>Settings → Variables
-                  and Secrets</strong> (Type: <strong>Secret</strong>, not Build variables) to sync
-                  your login secret anytime.
+                  and Secrets</strong> (Type: <strong>Secret</strong>) to sync your login secret anytime.
                 </div>
               )}
 
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
                   Admin Email {bootstrapStatus.hasEnvPasscode ? '(optional when using synced secret)' : ''}
                 </label>
                 <input
@@ -325,13 +394,13 @@ export const AdminConsolePage: React.FC = () => {
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
                   placeholder="admin@nexaday.app"
-                  className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 px-3.5 text-sm"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3.5 text-sm"
                   required={!bootstrapStatus.hasEnvPasscode}
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
                   Admin Secret / Password
                 </label>
                 <div className="relative">
@@ -340,30 +409,80 @@ export const AdminConsolePage: React.FC = () => {
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder="Enter ADMIN_PASSCODE or admin password"
-                    className="w-full min-h-[44px] rounded-xl border border-slate-700 bg-slate-900 pl-3.5 pr-11 text-sm"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-3.5 pr-11 text-sm"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowLoginSecret((v) => !v)}
                     aria-label={showLoginSecret ? 'Hide secret' : 'Show secret'}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#101828] dark:hover:text-white"
                   >
                     {showLoginSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
 
-              {authError && <p className="text-xs text-red-400">{authError}</p>}
-              <button
-                type="submit"
-                className="w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white text-sm font-semibold"
-              >
-                Sign In to Management Console
-              </button>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Choose Free Plan Access
+                  </span>
+                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    100% Free for Admin
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {adminPlanOptions.map((opt) => {
+                    const active = selectedPlan === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => setSelectedPlan(opt.code)}
+                        className={`rounded-xl border p-2.5 text-left transition-colors ${
+                          active
+                            ? 'border-[#2563EB] bg-blue-50 dark:bg-blue-950/50 text-[#2563EB] dark:text-blue-300'
+                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                        }`}
+                      >
+                        <div className="text-xs font-bold truncate">{opt.label}</div>
+                        <div className="text-[10px] opacity-75 truncate mt-0.5">{opt.subtitle}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {authError && <p className="text-xs text-red-500">{authError}</p>}
+
+              <div className="space-y-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={loginSubmitting}
+                  className="w-full min-h-[44px] rounded-xl bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {loginSubmitting
+                      ? 'Signing In...'
+                      : `Sign In & Launch ${
+                          adminPlanOptions.find((o) => o.code === selectedPlan)?.label || 'Workspace'
+                        }`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={loginSubmitting}
+                  onClick={() => performAdminLogin(false)}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                >
+                  Sign In to Management Console Instead
+                </button>
+              </div>
             </form>
           )}
-        </div>
+        </PageTransition>
       </div>
     );
   }
@@ -383,54 +502,109 @@ export const AdminConsolePage: React.FC = () => {
     {id: 'audit', label: 'Audit Logs', icon: ShieldAlert},
   ];
 
+  const activeAdminPlan = entitlement?.planCode || selectedPlan;
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] text-[#101828] dark:text-slate-100">
-      <header className="h-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] px-6 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <BrandLogo heightClass="h-6" />
-          <span className="text-xs font-bold text-[#2563EB]">Private Management Console</span>
+      <header className="sticky top-0 z-30 h-14 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#101828]/95 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <Link to="/" className="shrink-0">
+            <BrandLogo heightClass="h-6" />
+          </Link>
+          <span className="hidden md:inline text-xs font-bold text-[#2563EB] truncate">
+            Private Management Console
+          </span>
         </div>
-        <div className="flex items-center gap-4 text-xs">
-          <span className="text-slate-500">
+        <div className="flex items-center gap-1.5 sm:gap-3 text-xs shrink-0">
+          <Link
+            to="/app"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-semibold min-h-[38px] whitespace-nowrap"
+          >
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            <span>Open Workspace</span>
+          </Link>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+          </button>
+          <span className="hidden lg:inline text-slate-500 truncate max-w-[200px]">
             {adminUser.email} · {adminUser.role}
           </span>
           <button
             type="button"
-            onClick={() => {
-              apiFetch('/api/auth/logout', {method: 'POST'}).catch(() => {});
-              setMemoryAuthToken(null);
+            onClick={async () => {
+              await logout();
               setAdminUser(null);
             }}
-            className="text-red-600 font-semibold"
+            className="px-2.5 py-2 min-h-[38px] rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold whitespace-nowrap"
           >
             Sign Out
           </button>
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <aside className="lg:col-span-3 space-y-1">
-          {navItems.map((n) => {
-            const Icon = n.icon;
-            return (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => setTab(n.id)}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-left ${
-                  tab === n.id
-                    ? 'bg-[#2563EB] text-white'
-                    : 'bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{n.label}</span>
-              </button>
-            );
-          })}
-        </aside>
+      <PageTransition className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 space-y-5 min-w-0">
+        {/* Free Admin Plan Switcher Banner */}
+        <div className="rounded-2xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/70 dark:bg-blue-950/30 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold text-[#2563EB] dark:text-blue-400">
+              Admin Free Plan Access Unlocked
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              Switch between Trial, Plus, and Pro anytime with zero Paystack charges. Active:{' '}
+              <strong>{entitlement?.planName || 'NexaDay Pro'}</strong>.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {adminPlanOptions.map((opt) => {
+              const active = activeAdminPlan === opt.code;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  disabled={switchingPlan}
+                  onClick={() => handleSwitchAdminPlan(opt.code)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold min-h-[38px] transition-colors ${
+                    active
+                      ? 'bg-[#2563EB] text-white'
+                      : 'bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-[#2563EB]'
+                  }`}
+                >
+                  {active && <Check className="w-3.5 h-3.5" />}
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-        <main className="lg:col-span-9 space-y-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 min-w-0">
+          <aside className="lg:col-span-3 flex lg:flex-col overflow-x-auto lg:overflow-x-visible gap-2 pb-1 lg:pb-0 lg:space-y-1">
+            {navItems.map((n) => {
+              const Icon = n.icon;
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => setTab(n.id)}
+                  className={`shrink-0 lg:w-full flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-left whitespace-nowrap ${
+                    tab === n.id
+                      ? 'bg-[#2563EB] text-white'
+                      : 'bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{n.label}</span>
+                </button>
+              );
+            })}
+          </aside>
+
+          <main className="lg:col-span-9 space-y-5 min-w-0">
           {feedback && (
             <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
               {feedback}
@@ -1074,7 +1248,8 @@ export const AdminConsolePage: React.FC = () => {
           {/* OAUTH DIAGNOSTICS */}
           {tab === 'diagnostics' && <DiagnosticsPanel />}
         </main>
-      </div>
+        </div>
+      </PageTransition>
     </div>
   );
 };

@@ -432,4 +432,153 @@ describe('Super Admin Synced Secret Login (No MFA/TOTP)', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('grants admins free instant access to any selected plan at login and when switching plans', async () => {
+    const express = (await import('express')).default;
+    const {adminRouter} = await import('../server/routes/admin.ts');
+    const {productivityRouter} = await import('../server/routes/productivity.ts');
+    const {getDb} = await import('../server/db.ts');
+    const {reserveAiCredits, resolveUserEntitlement} = await import('../server/entitlements.ts');
+    const {generateId, generateToken, sha256Hex} = await import('../server/security.ts');
+
+    process.env.ADMIN_PASSCODE = 'AdminPlanSecret#2026';
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/admin', adminRouter);
+    app.use('/api/productivity', productivityRouter);
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const port = (server.address() as import('node:net').AddressInfo).port;
+      const base = `http://127.0.0.1:${port}`;
+
+      // 1. Login as admin selecting 'plus' -> instant active entitlement without Paystack payment
+      const loginRes = await fetch(`${base}/api/admin/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+        },
+        body: JSON.stringify({
+          password: 'AdminPlanSecret#2026',
+          selectedPlan: 'plus',
+        }),
+      });
+      const loginJson = (await loginRes.json()) as {
+        ok: boolean;
+        token: string;
+        user: {id: string; role: string; onboardingCompleted: boolean};
+        entitlement: {
+          planCode: string;
+          accessState: string;
+          hasProductivityAccess: boolean;
+          isTrial: boolean;
+          offlineToken?: string;
+        };
+      };
+      expect(loginRes.status).toBe(200);
+      expect(loginJson.ok).toBe(true);
+      expect(loginJson.user.onboardingCompleted).toBe(true);
+      expect(loginJson.entitlement.planCode).toBe('plus');
+      expect(loginJson.entitlement.hasProductivityAccess).toBe(true);
+      expect(loginJson.entitlement.isTrial).toBe(false);
+      expect(Boolean(loginJson.entitlement.offlineToken)).toBe(true);
+      expect(verifyOfflineEntitlement(loginJson.entitlement.offlineToken!)?.planCode).toBe('plus');
+
+      // 2. Switch active plan to 'trial' via /api/admin/active-plan and confirm persisted entitlement reflects it
+      const switchRes = await fetch(`${base}/api/admin/active-plan`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+          Authorization: `Bearer ${loginJson.token}`,
+        },
+        body: JSON.stringify({planCode: 'trial'}),
+      });
+      const switchJson = (await switchRes.json()) as {
+        ok: boolean;
+        entitlement: {planCode: string; hasProductivityAccess: boolean; isTrial: boolean};
+      };
+      expect(switchRes.status).toBe(200);
+      expect(switchJson.ok).toBe(true);
+      expect(switchJson.entitlement.planCode).toBe('trial');
+      expect(switchJson.entitlement.hasProductivityAccess).toBe(true);
+      expect(switchJson.entitlement.isTrial).toBe(false);
+
+      const db = getDb();
+      const updatedAdminRow = db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(loginJson.user.id) as unknown as import('../server/entitlements.ts').UserRow;
+      const resolvedAfterSwitch = resolveUserEntitlement(updatedAdminRow);
+      expect(resolvedAfterSwitch.planCode).toBe('trial');
+      expect(resolvedAfterSwitch.hasProductivityAccess).toBe(true);
+      expect(resolvedAfterSwitch.isTrial).toBe(false);
+
+      // 3. Even while on 'trial', admin bypasses Pro template lock on POST /api/productivity/templates/apply/:id
+      const proTplId = 'tpl_admin_pro_bypass_test';
+      db.prepare(`
+        INSERT OR IGNORE INTO templates (
+          id, title, category, description, usd_cents, included_in_plan, payload_json, is_published, created_at
+        ) VALUES (?, 'Pro Blueprint', 'Business', 'Pro template test', 0, 'pro', ?, 1, ?)
+      `).run(
+        proTplId,
+        JSON.stringify({tasks: [{title: 'Launch Milestone', priority: 'high', estimatedMinutes: 30, category: 'Ops'}]}),
+        new Date().toISOString()
+      );
+      const applyRes = await fetch(`${base}/api/productivity/templates/apply/${proTplId}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+          Authorization: `Bearer ${loginJson.token}`,
+        },
+        body: JSON.stringify({}),
+      });
+      expect(applyRes.status).toBe(201);
+
+      // 4. Customer calling /api/admin/active-plan is strictly rejected with 403
+      const nowIso = new Date().toISOString();
+      const custId = generateId('usr');
+      const custToken = generateToken(24);
+      db.prepare(`
+        INSERT INTO users (id, email, normalized_email, display_name, role, created_at, updated_at)
+        VALUES (?, ?, ?, 'Regular Customer', 'customer', ?, ?)
+      `).run(custId, `cust-${custId}@example.com`, `cust-${custId}@example.com`, nowIso, nowIso);
+      db.prepare(`
+        INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(
+        generateId('ses'),
+        custId,
+        sha256Hex(custToken),
+        new Date(Date.now() + 86_400_000).toISOString(),
+        nowIso
+      );
+
+      const custAttempt = await fetch(`${base}/api/admin/active-plan`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+          Authorization: `Bearer ${custToken}`,
+        },
+        body: JSON.stringify({planCode: 'pro'}),
+      });
+      expect(custAttempt.status).toBe(403);
+
+      // 5. Admin bypasses AI credit balance check in reserveAiCredits even with 0 wallet credits
+      const bypass = reserveAiCredits(loginJson.user.id, 999999, 'admin_test_op', 'test', {
+        isAdmin: true,
+      });
+      expect(bypass.ok).toBe(true);
+    } finally {
+      delete process.env.ADMIN_PASSCODE;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
+

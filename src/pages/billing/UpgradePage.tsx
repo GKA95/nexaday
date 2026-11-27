@@ -1,10 +1,21 @@
 import React, {useEffect, useState} from 'react';
 import {Link, Navigate, useNavigate} from 'react-router-dom';
-import {Check, Download, HelpCircle, Lock, LogOut, ShieldCheck} from 'lucide-react';
-import type {ExchangeRateInfo, PlanDefinition} from '../../../shared/types';
+import {
+  Check,
+  Download,
+  HelpCircle,
+  Lock,
+  LogOut,
+  Moon,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
+import type {EntitlementSummary, ExchangeRateInfo, PlanCode, PlanDefinition} from '../../../shared/types';
 import {BrandLogo} from '../../components/BrandLogo';
+import {PageTransition} from '../../components/MotionPrimitives';
 import {apiFetch} from '../../lib/api';
-import {useAppStore} from '../../store/useAppStore';
+import {type ClientUser, useAppStore} from '../../store/useAppStore';
 
 interface LockedQuotation {
   quotationId: string;
@@ -26,7 +37,17 @@ interface LockedQuotation {
 }
 
 export const UpgradePage: React.FC = () => {
-  const {authenticated, authLoading, user, entitlement, logout} = useAppStore();
+  const {
+    authenticated,
+    authLoading,
+    user,
+    entitlement,
+    isDark,
+    toggleTheme,
+    setSessionFromAuth,
+    showToast,
+    logout,
+  } = useAppStore();
   const navigate = useNavigate();
 
   const [annual, setAnnual] = useState(false);
@@ -37,6 +58,7 @@ export const UpgradePage: React.FC = () => {
   const [quote, setQuote] = useState<LockedQuotation | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
+  const [activatingFree, setActivatingFree] = useState<PlanCode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,7 +88,30 @@ export const UpgradePage: React.FC = () => {
     return <Navigate to="/auth" replace />;
   }
 
+  const isAdmin = user.role !== 'customer';
   const isExpired = !entitlement.hasProductivityAccess;
+
+  const activateAdminFreePlan = async (planCode: PlanCode) => {
+    setActivatingFree(planCode);
+    setError(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        user: ClientUser;
+        entitlement: EntitlementSummary;
+      }>('/api/admin/active-plan', {
+        method: 'POST',
+        body: JSON.stringify({planCode}),
+      });
+      await setSessionFromAuth(res.user, res.entitlement);
+      showToast(`Activated free ${res.entitlement.planName} access`);
+      navigate('/app');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to switch free admin plan.');
+    } finally {
+      setActivatingFree(null);
+    }
+  };
 
   const requestQuote = async (planCode: 'plus' | 'pro') => {
     setLoadingQuote(true);
@@ -113,35 +158,43 @@ export const UpgradePage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] text-[#101828] dark:text-slate-100 px-4 py-8">
-      <div className="max-w-5xl mx-auto space-y-8">
+      <PageTransition className="max-w-5xl mx-auto space-y-8">
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <BrandLogo heightClass="h-8" />
-          <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-medium">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
             {!isExpired && (
               <Link
                 to="/app"
-                className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[40px] flex items-center"
               >
                 Back to Workspace
               </Link>
             )}
             <Link
               to="/billing"
-              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[40px] flex items-center"
             >
               Billing History
             </Link>
             <a
               href="/api/account/export"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[40px]"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Export My Data</span>
+              <span>Export Data</span>
             </a>
             <Link
               to="/support"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 min-h-[40px]"
             >
               <HelpCircle className="w-3.5 h-3.5" />
               <span>Support</span>
@@ -152,7 +205,7 @@ export const UpgradePage: React.FC = () => {
                 await logout();
                 navigate('/');
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 min-h-[40px]"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Logout</span>
@@ -164,22 +217,72 @@ export const UpgradePage: React.FC = () => {
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 sm:p-8">
           <div className="flex items-start gap-4">
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 shrink-0">
-              <Lock className="w-6 h-6" />
+              {isAdmin ? <Sparkles className="w-6 h-6 text-[#2563EB]" /> : <Lock className="w-6 h-6" />}
             </div>
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-[#101828] dark:text-white">
-                {isExpired
-                  ? 'Your Free Trial Has Ended'
-                  : 'Upgrade Your NexaDay Plan'}
+                {isAdmin
+                  ? 'Admin Free Access — All Plans Unlocked'
+                  : isExpired
+                    ? 'Your Free Trial Has Ended'
+                    : 'Upgrade Your NexaDay Plan'}
               </h1>
               <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300">
-                {isExpired
-                  ? 'Choose NexaDay Plus or Pro to continue organizing your day, developing your ideas and achieving your goals. All of your existing records are safely preserved.'
-                  : `You currently have ${Math.ceil(entitlement.trialRemainingHours / 24)} day(s) remaining on your trial. Upgrading now unlocks Plus or Pro features immediately while preserving your remaining trial time before the paid billing period begins.`}
+                {isAdmin
+                  ? `You are signed in as ${user.role}. Activate Trial, Plus, or Pro anytime at zero cost—currently active: ${entitlement.planName}.`
+                  : isExpired
+                    ? 'Choose NexaDay Plus or Pro to continue organizing your day, developing your ideas and achieving your goals. All of your existing records are safely preserved.'
+                    : `You currently have ${Math.ceil(entitlement.trialRemainingHours / 24)} day(s) remaining on your trial. Upgrading now unlocks Plus or Pro features immediately while preserving your remaining trial time before the paid billing period begins.`}
               </p>
             </div>
           </div>
         </div>
+
+        {isAdmin && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[
+              {code: 'trial' as PlanCode, name: '7-Day Free Trial', desc: 'Starter workflow view'},
+              {code: 'plus' as PlanCode, name: 'NexaDay Plus', desc: 'Unlimited goals, projects & AI'},
+              {code: 'pro' as PlanCode, name: 'NexaDay Pro', desc: 'All features, templates & max AI'},
+            ].map((item) => {
+              const active = entitlement.planCode === item.code;
+              return (
+                <div
+                  key={item.code}
+                  className={`rounded-2xl border p-5 flex flex-col justify-between bg-white dark:bg-[#101828] ${
+                    active ? 'border-[#2563EB] ring-1 ring-[#2563EB]' : 'border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-base">{item.name}</span>
+                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                        Free (Admin)
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{item.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={activatingFree !== null}
+                    onClick={() => activateAdminFreePlan(item.code)}
+                    className={`mt-4 w-full min-h-[42px] rounded-xl text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[#16A34A] text-white'
+                        : 'bg-[#2563EB] hover:bg-blue-700 text-white'
+                    }`}
+                  >
+                    {activatingFree === item.code
+                      ? 'Activating...'
+                      : active
+                        ? 'Active · Open Workspace'
+                        : `Activate Free (${item.name})`}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Controls: Billing cycle + Coupon */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -266,11 +369,21 @@ export const UpgradePage: React.FC = () => {
 
                 <button
                   type="button"
-                  disabled={loadingQuote}
-                  onClick={() => requestQuote(plan.code as 'plus' | 'pro')}
+                  disabled={loadingQuote || activatingFree !== null}
+                  onClick={() =>
+                    isAdmin
+                      ? activateAdminFreePlan(plan.code as 'plus' | 'pro')
+                      : requestQuote(plan.code as 'plus' | 'pro')
+                  }
                   className="mt-6 w-full min-h-[46px] rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold"
                 >
-                  {loadingQuote ? 'Locking GHS Rate...' : `Select ${plan.name}`}
+                  {isAdmin
+                    ? activatingFree === plan.code
+                      ? 'Activating...'
+                      : `Activate Free (${plan.name})`
+                    : loadingQuote
+                      ? 'Locking GHS Rate...'
+                      : `Select ${plan.name}`}
                 </button>
               </div>
             );
@@ -345,7 +458,7 @@ export const UpgradePage: React.FC = () => {
             {error}
           </div>
         )}
-      </div>
+      </PageTransition>
     </div>
   );
 };

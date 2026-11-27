@@ -189,17 +189,31 @@ export async function executeControlledGeminiOperation(
     throw new Error(privacy.reason);
   }
 
-  const dailyLimit = await getSystemSetting<number>(db, 'ai_daily_user_limit', 25);
-  const dayStart = new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z';
-  const todayRequests = await db
-    .prepare(
-      `SELECT COUNT(*) as cnt FROM ai_credit_ledger
-       WHERE user_id = ? AND delta < 0 AND status = 'committed' AND created_at >= ?`
-    )
-    .bind(params.userId, dayStart)
-    .first<{cnt: number}>();
-  if ((todayRequests?.cnt ?? 0) >= dailyLimit) {
-    throw new Error(`Daily AI request limit (${dailyLimit}) reached for today.`);
+  const userRow = await db
+    .prepare('SELECT role FROM users WHERE id = ? LIMIT 1')
+    .bind(params.userId)
+    .first<{role: string}>();
+  const adminBypass = Boolean(
+    userRow &&
+      (userRow.role === 'super_admin' ||
+        userRow.role === 'billing_admin' ||
+        userRow.role === 'content_admin' ||
+        userRow.role === 'support_admin')
+  );
+
+  if (!adminBypass) {
+    const dailyLimit = await getSystemSetting<number>(db, 'ai_daily_user_limit', 25);
+    const dayStart = new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z';
+    const todayRequests = await db
+      .prepare(
+        `SELECT COUNT(*) as cnt FROM ai_credit_ledger
+         WHERE user_id = ? AND delta < 0 AND status = 'committed' AND created_at >= ?`
+      )
+      .bind(params.userId, dayStart)
+      .first<{cnt: number}>();
+    if ((todayRequests?.cnt ?? 0) >= dailyLimit) {
+      throw new Error(`Daily AI request limit (${dailyLimit}) reached for today.`);
+    }
   }
 
   const costs = await getSystemSetting<Record<string, number>>(db, 'ai_credit_costs', {
@@ -219,7 +233,8 @@ export async function executeControlledGeminiOperation(
     params.userId,
     cost,
     params.operationId,
-    params.operationType
+    params.operationType,
+    {isAdmin: adminBypass}
   );
   if (!reservation.ok || !reservation.ledgerId) {
     throw new Error(

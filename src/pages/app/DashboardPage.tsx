@@ -20,6 +20,7 @@ import {
 import type {DailyFocusHistoryItem, DailyFocusRecord} from '../../../shared/types';
 import {apiFetch} from '../../lib/api';
 import {useAppStore} from '../../store/useAppStore';
+import {StaggerGroup, StaggerItem} from '../../components/MotionPrimitives';
 
 interface LocalInsightsPayload {
   mode: 'local_rule_based';
@@ -292,18 +293,18 @@ export const DashboardPage: React.FC = () => {
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setShowCustomize((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#101828] text-xs font-medium min-h-[40px]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#101828] text-xs font-medium min-h-[40px] hover:border-slate-300 dark:hover:border-slate-600 transition-colors"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>Customize Widgets</span>
           </button>
           <Link
             to="/app/planner"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-medium min-h-[40px]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-medium min-h-[40px] transition-colors"
           >
             <Clock className="w-3.5 h-3.5" />
             <span>Plan Today</span>
@@ -342,16 +343,16 @@ export const DashboardPage: React.FC = () => {
 
       {/* Real-Record Summary Metrics */}
       {!hiddenWidgets.stats && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4">
+        <StaggerGroup className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" stagger={0.05}>
+          <StaggerItem className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4 transition-shadow hover:shadow-md">
             <div className="text-xs text-slate-500 dark:text-slate-400">Today Completion</div>
             <div className="mt-1 text-2xl font-bold tabular-nums">{completionPct}%</div>
             <div className="mt-1 text-xs text-slate-500 tabular-nums">
               {completedToday} done · {pendingToday} pending
             </div>
-          </div>
+          </StaggerItem>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4">
+          <StaggerItem className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4 transition-shadow hover:shadow-md">
             <div className="text-xs text-slate-500 dark:text-slate-400">Overdue Tasks</div>
             <div
               className={`mt-1 text-2xl font-bold tabular-nums ${
@@ -363,24 +364,24 @@ export const DashboardPage: React.FC = () => {
             <div className="mt-1 text-xs text-slate-500">
               {overdueTasks.length === 0 ? 'All caught up' : 'Needs rescheduling'}
             </div>
-          </div>
+          </StaggerItem>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4">
+          <StaggerItem className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4 transition-shadow hover:shadow-md">
             <div className="text-xs text-slate-500 dark:text-slate-400">Focus Time Today</div>
             <div className="mt-1 text-2xl font-bold tabular-nums">{todayFocusMins} min</div>
             <div className="mt-1 text-xs text-slate-500 tabular-nums">
               {projects.filter((p) => p.status === 'active').length} active projects
             </div>
-          </div>
+          </StaggerItem>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4">
+          <StaggerItem className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-4 transition-shadow hover:shadow-md">
             <div className="text-xs text-slate-500 dark:text-slate-400">Idea Vault</div>
             <div className="mt-1 text-2xl font-bold tabular-nums">{ideas.length}</div>
             <div className="mt-1 text-xs text-slate-500 tabular-nums">
               {entitlement?.aiCreditsBalance ?? 0} AI credits left
             </div>
-          </div>
-        </div>
+          </StaggerItem>
+        </StaggerGroup>
       )}
 
       {/* Today's Focus (Single Primary Daily Goal + History) */}

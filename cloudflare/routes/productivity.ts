@@ -1424,11 +1424,12 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
       .first<{id: string; title: string; category: string; included_in_plan: string; payload_json: string}>();
     if (!tpl) return jsonResponse({error: 'TEMPLATE_NOT_FOUND'}, 404);
 
+    const isAdmin = ctx.user!.role !== 'customer';
     const planCode = ctx.entitlement!.planCode;
-    if (tpl.included_in_plan === 'pro' && planCode !== 'pro') {
+    if (!isAdmin && tpl.included_in_plan === 'pro' && planCode !== 'pro') {
       return jsonResponse({error: 'UPGRADE_REQUIRED', message: 'This template requires NexaDay Pro.'}, 403);
     }
-    if (tpl.included_in_plan === 'plus' && planCode === 'trial') {
+    if (!isAdmin && tpl.included_in_plan === 'plus' && planCode === 'trial') {
       return jsonResponse(
         {error: 'UPGRADE_REQUIRED', message: 'This template is included in NexaDay Plus and Pro.'},
         403

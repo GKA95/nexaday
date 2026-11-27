@@ -1,4 +1,5 @@
 import React, {Suspense, lazy, useEffect} from 'react';
+import {MotionConfig} from 'motion/react';
 import {BrowserRouter, Navigate, Route, Routes} from 'react-router-dom';
 import {AppShell} from './components/AppShell';
 import {registerServiceWorker} from './lib/pwa';
@@ -110,16 +111,29 @@ const RouteFallback = () => (
 
 export default function App() {
   const bootstrapAuth = useAppStore((s) => s.bootstrapAuth);
+  const theme = useAppStore((s) => s.theme);
+  const setTheme = useAppStore((s) => s.setTheme);
 
   useEffect(() => {
     registerServiceWorker();
     bootstrapAuth();
   }, [bootstrapAuth]);
 
+  useEffect(() => {
+    if (theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => {
+      setTheme('system');
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [theme, setTheme]);
+
   return (
-    <BrowserRouter>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
           {/* Public Marketing & Legal Routes */}
           <Route path="/" element={<LandingPage />} />
           <Route path="/features" element={<FeaturesPage />} />
@@ -276,5 +290,6 @@ export default function App() {
         </Routes>
       </Suspense>
     </BrowserRouter>
+    </MotionConfig>
   );
 }

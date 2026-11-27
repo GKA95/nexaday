@@ -199,16 +199,29 @@ export async function executeControlledGeminiOperation(params: {
   }
 
   const db = getDb();
-  const dailyLimit = getSystemSetting<number>('ai_daily_user_limit', 25);
-  const dayStart = new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z';
-  const todayRequests = db
-    .prepare(
-      `SELECT COUNT(*) as cnt FROM ai_credit_ledger
-       WHERE user_id = ? AND delta < 0 AND status = 'committed' AND created_at >= ?`
-    )
-    .get(params.userId, dayStart) as {cnt: number};
-  if (todayRequests.cnt >= dailyLimit) {
-    throw new Error(`Daily AI request limit (${dailyLimit}) reached for today.`);
+  const userRow = db
+    .prepare('SELECT role FROM users WHERE id = ? LIMIT 1')
+    .get(params.userId) as {role: string} | undefined;
+  const adminBypass = Boolean(
+    userRow &&
+      (userRow.role === 'super_admin' ||
+        userRow.role === 'billing_admin' ||
+        userRow.role === 'content_admin' ||
+        userRow.role === 'support_admin')
+  );
+
+  if (!adminBypass) {
+    const dailyLimit = getSystemSetting<number>('ai_daily_user_limit', 25);
+    const dayStart = new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z';
+    const todayRequests = db
+      .prepare(
+        `SELECT COUNT(*) as cnt FROM ai_credit_ledger
+         WHERE user_id = ? AND delta < 0 AND status = 'committed' AND created_at >= ?`
+      )
+      .get(params.userId, dayStart) as {cnt: number};
+    if (todayRequests.cnt >= dailyLimit) {
+      throw new Error(`Daily AI request limit (${dailyLimit}) reached for today.`);
+    }
   }
 
   const costs = getSystemSetting<Record<string, number>>('ai_credit_costs', {
@@ -227,7 +240,8 @@ export async function executeControlledGeminiOperation(params: {
     params.userId,
     cost,
     params.operationId,
-    params.operationType
+    params.operationType,
+    {isAdmin: adminBypass}
   );
   if (!reservation.ok || !reservation.ledgerId) {
     throw new Error(

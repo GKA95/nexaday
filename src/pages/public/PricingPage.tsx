@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {Check} from 'lucide-react';
 import type {ExchangeRateInfo, PlanDefinition} from '../../../shared/types';
+import {InteractiveCard, StaggerGroup, StaggerItem} from '../../components/MotionPrimitives';
 import {PublicLayout} from '../../components/PublicLayout';
 import {apiFetch} from '../../lib/api';
 
@@ -72,7 +73,7 @@ export const PricingPage: React.FC = () => {
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <StaggerGroup className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {plans.map((plan) => {
             const usd =
               plan.code === 'trial'
@@ -83,47 +84,46 @@ export const PricingPage: React.FC = () => {
             const ghs =
               plan.code === 'trial' ? 0 : annual ? plan.annualGhs : plan.monthlyGhs;
             return (
-              <div
-                key={plan.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 flex flex-col justify-between"
-              >
-                <div>
-                  <h2 className="text-xl font-bold text-[#101828] dark:text-white">{plan.name}</h2>
-                  <div className="mt-4">
-                    <div className="text-3xl font-extrabold tabular-nums">USD {usd}</div>
-                    {ghs !== null && ghs > 0 && (
-                      <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
-                        Estimated Ghana Checkout: GHS {ghs.toFixed(2)}
-                      </div>
-                    )}
+              <StaggerItem key={plan.id}>
+                <InteractiveCard className="h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 flex flex-col justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-[#101828] dark:text-white">{plan.name}</h2>
+                    <div className="mt-4">
+                      <div className="text-3xl font-extrabold tabular-nums">USD {usd}</div>
+                      {ghs !== null && ghs > 0 && (
+                        <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
+                          Estimated Ghana Checkout: GHS {ghs.toFixed(2)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                      <div>Projects: {plan.projectLimit}</div>
+                      <div>Goals: {plan.goalLimit}</div>
+                      <div>Habits: {plan.habitLimit}</div>
+                      <div>AI Credits: {plan.aiCreditsAllocation}</div>
+                      <div>Storage: {plan.storageLimitMb} MB</div>
+                    </div>
+                    <ul className="mt-5 space-y-2 text-sm text-slate-600 dark:text-slate-300">
+                      {plan.features.map((f) => (
+                        <li key={f} className="flex items-start gap-2">
+                          <Check className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-                    <div>Projects: {plan.projectLimit}</div>
-                    <div>Goals: {plan.goalLimit}</div>
-                    <div>Habits: {plan.habitLimit}</div>
-                    <div>AI Credits: {plan.aiCreditsAllocation}</div>
-                    <div>Storage: {plan.storageLimitMb} MB</div>
-                  </div>
-                  <ul className="mt-5 space-y-2 text-sm text-slate-600 dark:text-slate-300">
-                    {plan.features.map((f) => (
-                      <li key={f} className="flex items-start gap-2">
-                        <Check className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
 
-                <Link
-                  to="/auth?mode=trial"
-                  className="mt-8 w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white font-semibold text-sm flex items-center justify-center hover:bg-blue-700"
-                >
-                  Start 7-Day Free Trial
-                </Link>
-              </div>
+                  <Link
+                    to="/auth?mode=trial"
+                    className="mt-8 w-full min-h-[44px] rounded-xl bg-[#2563EB] text-white font-semibold text-sm flex items-center justify-center hover:bg-blue-700"
+                  >
+                    Start 7-Day Free Trial
+                  </Link>
+                </InteractiveCard>
+              </StaggerItem>
             );
           })}
-        </div>
+        </StaggerGroup>
       </div>
     </PublicLayout>
   );

@@ -40,6 +40,7 @@ interface AppState {
   user: ClientUser | null;
   entitlement: EntitlementSummary | null;
   theme: 'light' | 'dark' | 'system';
+  isDark: boolean;
   lastSyncAt: string | null;
   syncing: boolean;
   tasks: TaskRecord[];
@@ -53,6 +54,7 @@ interface AppState {
   focusSessions: FocusSessionRecord[];
   toastMessage: string | null;
   setTheme: (theme: 'light' | 'dark' | 'system') => void;
+  toggleTheme: () => void;
   showToast: (msg: string) => void;
   clearToast: () => void;
   bootstrapAuth: () => Promise<void>;
@@ -72,18 +74,31 @@ interface AppState {
   setFocusSessions: (sessions: FocusSessionRecord[]) => void;
 }
 
-function applyThemeToDom(theme: 'light' | 'dark' | 'system') {
-  const root = document.documentElement;
+export function resolveIsDark(theme: 'light' | 'dark' | 'system'): boolean {
   const prefersDark =
     typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const shouldDark = theme === 'dark' || (theme === 'system' && prefersDark);
-  root.classList.toggle('dark', shouldDark);
+  return theme === 'dark' || (theme === 'system' && prefersDark);
+}
+
+function applyThemeToDom(theme: 'light' | 'dark' | 'system'): boolean {
+  const shouldDark = resolveIsDark(theme);
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    root.classList.toggle('dark', shouldDark);
+    root.style.colorScheme = shouldDark ? 'dark' : 'light';
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', shouldDark ? '#0B1220' : '#F8FAFC');
+    }
+  }
   try {
     localStorage.setItem('nexaday_theme', theme);
   } catch {
     // ignore storage restriction
   }
+  return shouldDark;
 }
 
 const initialTheme = (() => {
@@ -96,9 +111,7 @@ const initialTheme = (() => {
   return 'system';
 })();
 
-if (typeof document !== 'undefined') {
-  applyThemeToDom(initialTheme);
-}
+const initialIsDark = typeof document !== 'undefined' ? applyThemeToDom(initialTheme) : false;
 
 export const useAppStore = create<AppState>((set, get) => ({
   authLoading: true,
@@ -106,6 +119,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   user: null,
   entitlement: null,
   theme: initialTheme,
+  isDark: initialIsDark,
   lastSyncAt: null,
   syncing: false,
   tasks: [],
@@ -120,14 +134,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   toastMessage: null,
 
   setTheme: (theme) => {
-    applyThemeToDom(theme);
-    set({theme});
+    const isDark = applyThemeToDom(theme);
+    set({theme, isDark});
     if (get().authenticated) {
       apiFetch('/api/account/profile', {
         method: 'PATCH',
         body: JSON.stringify({theme}),
       }).catch(() => {});
     }
+  },
+
+  toggleTheme: () => {
+    const currentlyDark = resolveIsDark(get().theme);
+    get().setTheme(currentlyDark ? 'light' : 'dark');
   },
 
   showToast: (msg) => {
@@ -151,7 +170,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       }>('/api/auth/me');
 
       if (data.authenticated && data.user && data.entitlement) {
-        if (data.user.theme) applyThemeToDom(data.user.theme);
+        const localSaved = (() => {
+          try {
+            return localStorage.getItem('nexaday_theme');
+          } catch {
+            return null;
+          }
+        })();
+        const effectiveTheme =
+          data.user.theme && data.user.theme !== 'system'
+            ? data.user.theme
+            : localSaved === 'light' || localSaved === 'dark'
+              ? localSaved
+              : data.user.theme || get().theme;
+        const isDark = applyThemeToDom(effectiveTheme);
         try {
           localStorage.setItem('nexaday_last_uid', data.user.id);
         } catch {
@@ -161,7 +193,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           authenticated: true,
           user: data.user,
           entitlement: data.entitlement,
-          theme: data.user.theme || get().theme,
+          theme: effectiveTheme,
+          isDark,
           authLoading: false,
         });
 
@@ -200,12 +233,14 @@ export const useAppStore = create<AppState>((set, get) => ({
             new Date(cachedEntitlement.offlineTokenExpiresAt).getTime() > Date.now();
 
           if (cachedUser && cachedEntitlement?.hasProductivityAccess && notExpired) {
-            if (cachedUser.theme) applyThemeToDom(cachedUser.theme);
+            const effectiveTheme = cachedUser.theme || get().theme;
+            const isDark = applyThemeToDom(effectiveTheme);
             set({
               authenticated: true,
               user: cachedUser,
               entitlement: cachedEntitlement,
-              theme: cachedUser.theme || get().theme,
+              theme: effectiveTheme,
+              isDark,
               authLoading: false,
             });
             await get().refreshWorkspaceData();
@@ -221,7 +256,20 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setSessionFromAuth: async (user, entitlement, token) => {
     if (token) setMemoryAuthToken(token);
-    if (user.theme) applyThemeToDom(user.theme);
+    const localSaved = (() => {
+      try {
+        return localStorage.getItem('nexaday_theme');
+      } catch {
+        return null;
+      }
+    })();
+    const effectiveTheme =
+      user.theme && user.theme !== 'system'
+        ? user.theme
+        : localSaved === 'light' || localSaved === 'dark'
+          ? localSaved
+          : user.theme || get().theme;
+    const isDark = applyThemeToDom(effectiveTheme);
     try {
       localStorage.setItem('nexaday_last_uid', user.id);
     } catch {
@@ -231,7 +279,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       authenticated: true,
       user,
       entitlement,
-      theme: user.theme || get().theme,
+      theme: effectiveTheme,
+      isDark,
       authLoading: false,
     });
     const dexie = getAccountDexie(user.id);

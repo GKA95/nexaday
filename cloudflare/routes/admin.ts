@@ -2,7 +2,13 @@ import {z} from 'zod';
 import type {RequestContext, UserRow} from '../types.ts';
 import {refundPaidOrderAdmin} from '../lib/billing.ts';
 import {getSystemSetting, setSystemSetting, writeAuditLog} from '../lib/db.ts';
-import {getActivePlans, normalizeEmail} from '../lib/entitlements.ts';
+import {
+  getActivePlans,
+  getAdminSelectedPlanCode,
+  normalizeEmail,
+  resolveUserEntitlement,
+  sanitizeUserForClient,
+} from '../lib/entitlements.ts';
 import {
   getLatestApprovedExchangeRate,
   refreshUsdToGhsRate,
@@ -117,6 +123,7 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
     const schema = z.object({
       email: z.string().trim().optional(),
       password: z.string().min(1, 'Admin secret or password is required.').max(256),
+      selectedPlan: z.enum(['trial', 'plus', 'pro']).optional(),
     });
     const body = await readJsonBody(request);
     const parsed = schema.safeParse(body);
@@ -137,6 +144,25 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
 
     const envPasscode = cleanSecretValue(env.ADMIN_PASSCODE);
     const envMatch = Boolean(envPasscode && timingSafeStringEqual(parsed.data.password, envPasscode));
+
+    const persistAdminPlanAndCompleteOnboarding = async (targetUser: UserRow): Promise<UserRow> => {
+      const chosenPlan = parsed.data.selectedPlan ?? getAdminSelectedPlanCode(targetUser);
+      let currentPrefs: Record<string, unknown> = {};
+      try {
+        currentPrefs = JSON.parse(targetUser.preferences_json || '{}') as Record<string, unknown>;
+      } catch {
+        currentPrefs = {};
+      }
+      const mergedPrefs = {...currentPrefs, adminPlanCode: chosenPlan};
+      const nowIso = new Date().toISOString();
+      await db
+        .prepare(
+          'UPDATE users SET onboarding_completed = 1, preferences_json = ?, updated_at = ? WHERE id = ?'
+        )
+        .bind(JSON.stringify(mergedPrefs), nowIso, targetUser.id)
+        .run();
+      return (await db.prepare('SELECT * FROM users WHERE id = ?').bind(targetUser.id).first<UserRow>())!;
+    };
 
     if (envMatch) {
       if (!user) {
@@ -173,6 +199,8 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
         await writeAuditLog(db, userId, 'SUPER_ADMIN_AUTO_PROVISIONED', 'users', userId, 'Synced ADMIN_PASSCODE login');
       }
 
+      const updatedUser = await persistAdminPlanAndCompleteOnboarding(user);
+      const entitlement = await resolveUserEntitlement(db, updatedUser, env);
       const token = generateToken(32);
       const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
       await db
@@ -181,7 +209,7 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
         )
         .bind(
           generateId('ses'),
-          user.id,
+          updatedUser.id,
           sha256Hex(token),
           'Admin Console (Secret Sync)',
           expiresAt,
@@ -189,12 +217,20 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
         )
         .run();
 
-      await writeAuditLog(db, user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'Synced ADMIN_PASSCODE login');
+      await writeAuditLog(
+        db,
+        updatedUser.id,
+        'ADMIN_LOGIN',
+        'sessions',
+        updatedUser.id,
+        `Synced ADMIN_PASSCODE login (plan=${entitlement.planCode})`
+      );
       return jsonResponse(
         {
           ok: true,
           token,
-          user: {id: user.id, email: user.email, role: user.role, displayName: user.display_name},
+          user: sanitizeUserForClient(updatedUser),
+          entitlement,
         },
         200,
         {'Set-Cookie': buildCookieHeader('nexaday_session', token, 8 * 3600, request)}
@@ -234,6 +270,8 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
       );
     }
 
+    const updatedUser = await persistAdminPlanAndCompleteOnboarding(user);
+    const entitlement = await resolveUserEntitlement(db, updatedUser, env);
     const token = generateToken(32);
     const expiresAt = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
     await db
@@ -242,7 +280,7 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
       )
       .bind(
         generateId('ses'),
-        user.id,
+        updatedUser.id,
         sha256Hex(token),
         'Admin Console',
         expiresAt,
@@ -250,12 +288,20 @@ export async function handlePublicAdminRoute(ctx: RequestContext): Promise<Respo
       )
       .run();
 
-    await writeAuditLog(db, user.id, 'ADMIN_LOGIN', 'sessions', user.id, 'Password login (MFA disabled)');
+    await writeAuditLog(
+      db,
+      updatedUser.id,
+      'ADMIN_LOGIN',
+      'sessions',
+      updatedUser.id,
+      `Password login (MFA disabled, plan=${entitlement.planCode})`
+    );
     return jsonResponse(
       {
         ok: true,
         token,
-        user: {id: user.id, email: user.email, role: user.role, displayName: user.display_name},
+        user: sanitizeUserForClient(updatedUser),
+        entitlement,
       },
       200,
       {'Set-Cookie': buildCookieHeader('nexaday_session', token, 8 * 3600, request)}
@@ -280,6 +326,47 @@ export async function handleProtectedAdminRoute(ctx: RequestContext): Promise<Re
   ]);
   if (!allowedRoles.has(adminUser.role)) {
     return jsonResponse({error: 'FORBIDDEN', message: 'Administrator role required.'}, 403);
+  }
+
+  if (subPath === '/active-plan' && method === 'POST') {
+    const schema = z.object({
+      planCode: z.enum(['trial', 'plus', 'pro']),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      return jsonResponse({error: 'INVALID_INPUT', message: 'Select trial, plus, or pro.'}, 400);
+    }
+    let currentPrefs: Record<string, unknown> = {};
+    try {
+      currentPrefs = JSON.parse(adminUser.preferences_json || '{}') as Record<string, unknown>;
+    } catch {
+      currentPrefs = {};
+    }
+    const mergedPrefs = {...currentPrefs, adminPlanCode: parsed.data.planCode};
+    const nowIso = new Date().toISOString();
+    await db
+      .prepare(
+        'UPDATE users SET onboarding_completed = 1, preferences_json = ?, updated_at = ? WHERE id = ?'
+      )
+      .bind(JSON.stringify(mergedPrefs), nowIso, adminUser.id)
+      .run();
+
+    const updatedUser = (await db.prepare('SELECT * FROM users WHERE id = ?').bind(adminUser.id).first<UserRow>())!;
+    const entitlement = await resolveUserEntitlement(db, updatedUser, env);
+    await writeAuditLog(
+      db,
+      updatedUser.id,
+      'ADMIN_PLAN_SWITCHED',
+      'users',
+      updatedUser.id,
+      `Switched admin free access plan to ${parsed.data.planCode}`
+    );
+    return jsonResponse({
+      ok: true,
+      user: sanitizeUserForClient(updatedUser),
+      entitlement,
+    });
   }
 
   if (subPath === '/security-status' && method === 'GET') {

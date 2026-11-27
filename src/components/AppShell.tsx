@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
 import {Link, Navigate, useLocation} from 'react-router-dom';
+import {AnimatePresence, motion} from 'motion/react';
 import {
   BarChart3,
   Bell,
@@ -20,6 +21,7 @@ import {
   Repeat,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
   Target,
@@ -29,6 +31,7 @@ import {
 import {useOnlineStatus, useServiceWorkerState} from '../lib/pwa';
 import {useAppStore} from '../store/useAppStore';
 import {BrandLogo} from './BrandLogo';
+import {NEXA_EASE, PageTransition} from './MotionPrimitives';
 import {OfflineIndicator, PWAInstallButton} from './PWAInstallButton';
 import {QuickAddModal, type QuickAddKind} from './QuickAddModal';
 
@@ -38,8 +41,8 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
     authenticated,
     user,
     entitlement,
-    theme,
-    setTheme,
+    isDark,
+    toggleTheme,
     syncing,
     lastSyncAt,
     refreshWorkspaceData,
@@ -104,6 +107,8 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
     {to: '/app/calendar', label: 'Calendar', icon: Calendar},
   ];
 
+  const isAdmin = user.role !== 'customer';
+
   const moreDrawerLinks = [
     {to: '/app/planner', label: 'Daily Planner', icon: Clock},
     {to: '/app/projects', label: 'Projects', icon: FolderKanban},
@@ -116,9 +121,10 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
     {to: '/app/templates', label: 'Templates', icon: LayoutTemplate},
     {to: '/app/search', label: 'Global Search', icon: Search},
     {to: '/app/notifications', label: 'Notifications', icon: Bell},
-    {to: '/billing', label: 'Billing & Plan', icon: CreditCard},
+    {to: '/billing', label: isAdmin ? 'Switch Free Plan' : 'Billing & Plan', icon: CreditCard},
     {to: '/app/settings', label: 'Settings & Backups', icon: Settings},
     {to: '/support', label: 'Support Center', icon: HelpCircle},
+    ...(isAdmin ? [{to: '/management', label: 'Admin Console', icon: ShieldCheck}] : []),
   ];
 
   const websiteInfoLinks = [
@@ -184,7 +190,30 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
 
         {/* Trial / Plan Status Footer */}
         <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-          {entitlement.isTrial ? (
+          {isAdmin ? (
+            <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/70 p-3 text-xs space-y-2">
+              <div className="flex items-center justify-between font-semibold text-[#101828] dark:text-white">
+                <span>{entitlement.planName}</span>
+                <span className="text-[11px] font-semibold text-[#2563EB] dark:text-blue-400">
+                  Admin Free
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <Link
+                  to="/upgrade"
+                  className="font-medium text-[#2563EB] dark:text-blue-400 hover:underline"
+                >
+                  Switch Plan
+                </Link>
+                <Link
+                  to="/management"
+                  className="font-medium text-slate-600 dark:text-slate-300 hover:underline"
+                >
+                  Admin Console
+                </Link>
+              </div>
+            </div>
+          ) : entitlement.isTrial ? (
             <div className="rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
               <div className="flex items-center justify-between text-xs font-semibold text-[#101828] dark:text-white">
                 <span>7-Day Free Trial</span>
@@ -226,11 +255,11 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
             </Link>
             <button
               type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label="Toggle theme"
+              onClick={toggleTheme}
+              className="p-2 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
             </button>
           </div>
         </div>
@@ -239,8 +268,8 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Compact Top Bar (Mobile + Desktop utility bar) */}
-        <header className="sticky top-0 z-30 h-14 bg-white/90 dark:bg-[#101828]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-14 bg-white/90 dark:bg-[#101828]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <Link to="/app" className="lg:hidden shrink-0">
               <BrandLogo heightClass="h-6" />
             </Link>
@@ -253,7 +282,7 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <div
               role="status"
               aria-live="polite"
@@ -264,7 +293,7 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
                     ? 'Syncing workspace with cloud...'
                     : `Online${swReady ? ' · PWA offline cache active' : ''}${lastSyncAt ? ` · Last synced ${new Date(lastSyncAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : ''}`
               }
-              className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 select-none"
+              className="inline-flex items-center gap-1.5 px-1.5 sm:px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 select-none"
             >
               <span
                 aria-hidden="true"
@@ -276,18 +305,29 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
                       : 'bg-[#16A34A]'
                 }`}
               />
-              <span>
+              <span className="hidden sm:inline">
                 {!isOnline ? 'Offline' : syncing ? 'Syncing' : 'Online'}
               </span>
             </div>
 
             <PWAInstallButton
               variant="compact"
-              className="!py-1.5 !px-2.5 sm:!px-3 !min-h-[36px] text-xs"
+              className="!py-1.5 !px-2 sm:!px-3 !min-h-[38px] text-xs"
             />
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={isDark ? 'Light theme' : 'Dark theme'}
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+
             <Link
               to="/app/search"
-              className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="hidden sm:flex lg:hidden min-w-[40px] min-h-[40px] items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               aria-label="Global Search"
             >
               <Search className="w-4 h-4" />
@@ -321,7 +361,7 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
         </header>
 
         {/* Trial countdown strip on mobile */}
-        {entitlement.isTrial && (
+        {!isAdmin && entitlement.isTrial && (
           <div className="lg:hidden bg-blue-50 dark:bg-blue-950/40 border-b border-blue-200/70 dark:border-blue-900/60 px-4 py-2 flex items-center justify-between text-xs">
             <span className="font-medium text-blue-900 dark:text-blue-200 tabular-nums">
               Free Trial: {trialDaysLeft}d left · {entitlement.aiCreditsBalance} AI credits
@@ -332,8 +372,8 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
           </div>
         )}
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10 max-w-7xl w-full mx-auto">
-          {children}
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10 max-w-7xl w-full mx-auto min-w-0">
+          <PageTransition key={location.pathname}>{children}</PageTransition>
         </main>
       </div>
 
@@ -387,126 +427,144 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
       </nav>
 
       {/* Mobile "More" Bottom Sheet Drawer */}
-      {moreOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end">
-          <div className="w-full max-h-[86vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#101828] border-t border-slate-200 dark:border-slate-800 p-5 pb-8 space-y-5">
-            <div>
-              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3" />
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-base font-semibold block">All NexaDay Features</span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Signed in as {user.displayName} · {entitlement.planName}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
-                    aria-label="Toggle theme"
-                  >
-                    {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMoreOpen(false)}
-                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500"
-                    aria-label="Close features menu"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+      <AnimatePresence>
+        {moreOpen && (
+          <motion.div
+            initial={{opacity: 0}}
+            animate={{opacity: 1}}
+            exit={{opacity: 0}}
+            transition={{duration: 0.18}}
+            className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMoreOpen(false);
+            }}
+          >
+            <motion.div
+              initial={{y: 48, opacity: 0.85}}
+              animate={{y: 0, opacity: 1}}
+              exit={{y: 48, opacity: 0}}
+              transition={{duration: 0.24, ease: NEXA_EASE}}
+              className="w-full max-h-[86vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-[#101828] border-t border-slate-200 dark:border-slate-800 p-5 pb-8 space-y-5"
+            >
+              <div>
+                <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-base font-semibold block">All NexaDay Features</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate block">
+                      Signed in as {user.displayName} · {entitlement.planName}
+                      {isAdmin ? ' (Admin Free)' : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={toggleTheme}
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+                      aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+                    >
+                      {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMoreOpen(false)}
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500"
+                      aria-label="Close features menu"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Quick Mobile Actions */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  openQuickAdd('idea');
-                }}
-                className="min-h-[44px] rounded-xl bg-[#2563EB] text-white text-xs font-semibold flex items-center justify-center gap-2"
-              >
-                <Lightbulb className="w-4 h-4" />
-                <span>Capture Idea</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  openQuickAdd('task');
-                }}
-                className="min-h-[44px] rounded-xl bg-[#101828] dark:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Task</span>
-              </button>
-              {entitlement.isTrial && (
-                <Link
-                  to="/upgrade"
-                  onClick={() => setMoreOpen(false)}
-                  className="col-span-2 min-h-[42px] rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-[#2563EB] dark:text-blue-400 text-xs font-semibold flex items-center justify-center gap-2"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Upgrade to Plus or Pro ({trialDaysLeft}d trial left)</span>
-                </Link>
-              )}
-            </div>
-
-            {/* All Workspace Modules */}
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                Workspace Modules
-              </p>
+              {/* Quick Mobile Actions */}
               <div className="grid grid-cols-2 gap-2.5">
-                {moreDrawerLinks.map((item) => {
-                  const Icon = item.icon;
-                  const active = location.pathname.startsWith(item.to);
-                  return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    openQuickAdd('idea');
+                  }}
+                  className="min-h-[44px] rounded-xl bg-[#2563EB] text-white text-xs font-semibold flex items-center justify-center gap-2"
+                >
+                  <Lightbulb className="w-4 h-4" />
+                  <span>Capture Idea</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    openQuickAdd('task');
+                  }}
+                  className="min-h-[44px] rounded-xl bg-[#101828] dark:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-2"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Task</span>
+                </button>
+                {!isAdmin && entitlement.isTrial && (
+                  <Link
+                    to="/upgrade"
+                    onClick={() => setMoreOpen(false)}
+                    className="col-span-2 min-h-[42px] rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-[#2563EB] dark:text-blue-400 text-xs font-semibold flex items-center justify-center gap-2"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>Upgrade to Plus or Pro ({trialDaysLeft}d trial left)</span>
+                  </Link>
+                )}
+              </div>
+
+              {/* All Workspace Modules */}
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  Workspace Modules
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {moreDrawerLinks.map((item) => {
+                    const Icon = item.icon;
+                    const active = location.pathname.startsWith(item.to);
+                    return (
+                      <Link
+                        key={item.to}
+                        to={item.to}
+                        onClick={() => setMoreOpen(false)}
+                        className={`flex items-center gap-2.5 px-3.5 py-3 rounded-xl border text-sm font-medium min-h-[48px] ${
+                          active
+                            ? 'border-[#2563EB] bg-blue-50/70 dark:bg-blue-950/40 text-[#2563EB] dark:text-blue-400'
+                            : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 text-[#2563EB] shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Website Info, Pricing, Guides & Legal */}
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  Website Info & Resources
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {websiteInfoLinks.map((item) => (
                     <Link
                       key={item.to}
                       to={item.to}
                       onClick={() => setMoreOpen(false)}
-                      className={`flex items-center gap-2.5 px-3.5 py-3 rounded-xl border text-sm font-medium min-h-[48px] ${
-                        active
-                          ? 'border-[#2563EB] bg-blue-50/70 dark:bg-blue-950/40 text-[#2563EB] dark:text-blue-400'
-                          : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
-                      }`}
+                      className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 truncate"
                     >
-                      <Icon className="w-4 h-4 text-[#2563EB] shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      {item.label}
                     </Link>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            </div>
 
-            {/* Website Info, Pricing, Guides & Legal */}
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                Website Info & Resources
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {websiteInfoLinks.map((item) => (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setMoreOpen(false)}
-                    className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 truncate"
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <PWAInstallButton variant="primary" className="w-full" />
-          </div>
-        </div>
-      )}
+              <PWAInstallButton variant="primary" className="w-full" />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <QuickAddModal
         open={quickAddOpen}
@@ -514,19 +572,27 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
         onClose={() => setQuickAddOpen(false)}
       />
 
-      {toastMessage && (
-        <div className="fixed top-16 right-4 z-50 flex items-center gap-3 rounded-xl bg-[#101828] dark:bg-slate-800 text-white px-4 py-3 text-sm font-medium shadow-xl border border-slate-700">
-          <span>{toastMessage}</span>
-          <button
-            type="button"
-            onClick={clearToast}
-            className="text-slate-400 hover:text-white"
-            aria-label="Dismiss notification"
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            initial={{opacity: 0, y: -12, scale: 0.96}}
+            animate={{opacity: 1, y: 0, scale: 1}}
+            exit={{opacity: 0, y: -12, scale: 0.96}}
+            transition={{duration: 0.2, ease: NEXA_EASE}}
+            className="fixed top-16 right-4 z-50 flex items-center gap-3 rounded-xl bg-[#101828] dark:bg-slate-800 text-white px-4 py-3 text-sm font-medium shadow-xl border border-slate-700 max-w-[calc(100vw-2rem)]"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+            <span>{toastMessage}</span>
+            <button
+              type="button"
+              onClick={clearToast}
+              className="text-slate-400 hover:text-white shrink-0"
+              aria-label="Dismiss notification"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <OfflineIndicator />
     </div>

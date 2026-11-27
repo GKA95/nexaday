@@ -1,13 +1,15 @@
 import React, {useState} from 'react';
 import {Navigate, useNavigate} from 'react-router-dom';
-import {CheckCircle2} from 'lucide-react';
+import {CheckCircle2, Moon, Sun} from 'lucide-react';
 import {BrandLogo} from '../../components/BrandLogo';
+import {PageTransition} from '../../components/MotionPrimitives';
 import {PWAInstallButton} from '../../components/PWAInstallButton';
 import {apiFetch} from '../../lib/api';
 import {useAppStore} from '../../store/useAppStore';
 
 export const OnboardingPage: React.FC = () => {
-  const {authenticated, user, entitlement, theme, setTheme, bootstrapAuth} = useAppStore();
+  const {authenticated, user, entitlement, theme, isDark, toggleTheme, setTheme, bootstrapAuth} =
+    useAppStore();
   const navigate = useNavigate();
 
   const [displayName, setDisplayName] = useState(user?.displayName || '');
@@ -55,17 +57,27 @@ export const OnboardingPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] px-4 py-10 flex items-center justify-center">
-      <div className="max-w-2xl w-full space-y-6">
-        <div className="flex items-center justify-between">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] px-4 py-8 sm:py-10 flex items-center justify-center">
+      <PageTransition className="max-w-2xl w-full space-y-6">
+        <div className="flex items-center justify-between gap-2">
           <BrandLogo heightClass="h-8" />
-          <button
-            type="button"
-            onClick={() => completeOnboarding(true)}
-            className="text-sm font-medium text-slate-500 hover:text-[#101828] dark:hover:text-white min-h-[44px] px-3"
-          >
-            Skip Setup
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] text-slate-600 dark:text-slate-300"
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => completeOnboarding(true)}
+              className="text-sm font-medium text-slate-500 hover:text-[#101828] dark:hover:text-white min-h-[44px] px-3"
+            >
+              Skip Setup
+            </button>
+          </div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 sm:p-8 space-y-6">
@@ -198,7 +210,7 @@ export const OnboardingPage: React.FC = () => {
             </button>
           </div>
         </div>
-      </div>
+      </PageTransition>
     </div>
   );
 };

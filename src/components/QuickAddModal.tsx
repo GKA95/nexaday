@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react';
+import {AnimatePresence, motion} from 'motion/react';
 import {
   Calendar,
   CheckSquare,
@@ -14,6 +15,7 @@ import {
 import {IDEA_CATEGORIES, type TaskPriority} from '../../shared/types';
 import {apiFetch} from '../lib/api';
 import {useAppStore} from '../store/useAppStore';
+import {NEXA_EASE} from './MotionPrimitives';
 
 export type QuickAddKind =
   | 'idea'
@@ -81,7 +83,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     }
   }, [rawText, kind]);
 
-  if (!open) return null;
+  // Render controlled via AnimatePresence below for smooth transitions
 
   const startVoiceCapture = () => {
     const SpeechRec =
@@ -254,13 +256,28 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6">
-        <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3 sm:hidden" />
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{opacity: 0}}
+          animate={{opacity: 1}}
+          exit={{opacity: 0}}
+          transition={{duration: 0.18}}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <motion.div
+            initial={{opacity: 0, y: 28, scale: 0.98}}
+            animate={{opacity: 1, y: 0, scale: 1}}
+            exit={{opacity: 0, y: 28, scale: 0.98}}
+            transition={{duration: 0.24, ease: NEXA_EASE}}
+            className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#101828] border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6"
+          >
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3 sm:hidden" />
 
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-[#101828] dark:text-white">
@@ -463,7 +480,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
