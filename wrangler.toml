@@ -2,7 +2,6 @@ name = "nexaday"
 main = "cloudflare/worker.ts"
 compatibility_date = "2026-03-01"
 compatibility_flags = ["nodejs_compat"]
-keep_vars = true
 
 [assets]
 directory = "./dist"
