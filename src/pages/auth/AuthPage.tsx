@@ -54,6 +54,7 @@ export const AuthPage: React.FC = () => {
 
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
   const [googleUrl, setGoogleUrl] = useState<string | null>(null);
+  const [googleRedirectUri, setGoogleRedirectUri] = useState<string | null>(null);
   const [googlePending, setGooglePending] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(() =>
@@ -68,11 +69,15 @@ export const AuthPage: React.FC = () => {
 
   const loadGoogleAuthUrl = useCallback(async () => {
     try {
-      const d = await apiFetch<{configured: boolean; url?: string}>('/api/auth/google/url');
+      const d = await apiFetch<{configured: boolean; redirectUri?: string; url?: string}>(
+        '/api/auth/google/url'
+      );
       setGoogleConfigured(d.configured);
+      setGoogleRedirectUri(d.redirectUri || null);
       setGoogleUrl(d.url || null);
     } catch {
       setGoogleConfigured(false);
+      setGoogleRedirectUri(null);
       setGoogleUrl(null);
     }
   }, []);
@@ -503,6 +508,18 @@ export const AuthPage: React.FC = () => {
             <span>{googlePending ? 'Redirecting to Google...' : 'Continue with Google'}</span>
           </button>
 
+          {googleRedirectUri &&
+            typeof window !== 'undefined' &&
+            googleRedirectUri !== `${window.location.origin}/api/auth/google/callback` && (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 p-2.5 text-[11px] text-amber-800 dark:text-amber-200">
+                Server OAuth callback is <code>{googleRedirectUri}</code>, which differs from this
+                page origin.{' '}
+                <Link to="/diagnostics" className="underline font-semibold">
+                  Check OAuth Diagnostics
+                </Link>
+              </div>
+            )}
+
           {/* 3. Secondary Call-to-Action Below the Google OAuth Button */}
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-center space-y-2">
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -524,10 +541,14 @@ export const AuthPage: React.FC = () => {
           By continuing, you agree to our{' '}
           <Link to="/terms" className="underline hover:text-[#2563EB]">
             Terms
-          </Link>{' '}
-          and{' '}
+          </Link>
+          ,{' '}
           <Link to="/privacy" className="underline hover:text-[#2563EB]">
             Privacy Policy
+          </Link>
+          , or view{' '}
+          <Link to="/diagnostics" className="underline hover:text-[#2563EB]">
+            OAuth Diagnostics
           </Link>
           .
         </p>

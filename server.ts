@@ -106,9 +106,10 @@ async function startServer() {
       settlementCurrency: 'GHS',
       exchangeRate: rate,
       plans: formattedPlans,
-      paystackPublicKeyConfigured: Boolean(process.env.PAYSTACK_PUBLIC_KEY),
+      paystackPublicKeyConfigured: Boolean(cleanSecretValue(process.env.PAYSTACK_PUBLIC_KEY)),
       googleOAuthConfigured: Boolean(
-        process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+        cleanSecretValue(process.env.GOOGLE_CLIENT_ID) &&
+          cleanSecretValue(process.env.GOOGLE_CLIENT_SECRET)
       ),
     });
   });
@@ -132,21 +133,41 @@ async function startServer() {
   });
 
   function resolveAppBaseUrl(req: express.Request): string {
-    const rawEnv = process.env.APP_URL?.trim();
-    if (rawEnv && /^https?:\/\//i.test(rawEnv)) {
-      return rawEnv.replace(/\/+$/, '');
-    }
     const protoHeader = req.headers['x-forwarded-proto'];
-    const proto = (
+    const rawProto = (
       (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader) ||
       req.protocol ||
       'https'
     )
       .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const hostHeader = req.headers['x-forwarded-host'] || req.get('host') || '';
+    const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader)
+      .split(',')[0]
       .trim();
-    const hostHeader = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
-    const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader).split(',')[0].trim();
-    return `${proto}://${host}`.replace(/\/+$/, '');
+
+    const isLocalHost =
+      !host || /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?$/i.test(host);
+
+    if (!isLocalHost) {
+      const hostNameOnly = host.split(':')[0];
+      const proto =
+        /\.run\.app$|\.workers\.dev$/i.test(hostNameOnly) || rawProto === 'https'
+          ? 'https'
+          : rawProto || 'https';
+      return `${proto}://${host}`.replace(/\/+$/, '');
+    }
+
+    const rawEnv = cleanSecretValue(process.env.APP_URL);
+    if (rawEnv && /^https?:\/\//i.test(rawEnv)) {
+      return rawEnv.replace(/\/+$/, '');
+    }
+
+    return `${rawProto === 'https' ? 'https' : 'http'}://${host || 'localhost:3000'}`.replace(
+      /\/+$/,
+      ''
+    );
   }
 
   function maskClientId(id: string): string {
