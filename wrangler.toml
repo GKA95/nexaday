@@ -13,7 +13,7 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "nexaday"
-database_id = "cd5bb43d-9786-410c-8291-178ced0462e1"
+database_id = "b8f1d9b5-8a50-4d37-a751-200680385d8e"
 migrations_dir = "cloudflare/migrations"
 
 [triggers]
