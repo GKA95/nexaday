@@ -26,13 +26,17 @@ import {
   Sun,
   Target,
   Timer,
+  WifiOff,
   X,
 } from 'lucide-react';
 import {useOnlineStatus, useServiceWorkerState} from '../lib/pwa';
 import {useAppStore} from '../store/useAppStore';
+import {AlarmManager} from './AlarmManager';
 import {BrandLogo} from './BrandLogo';
+import {FocusLockOverlay} from './FocusLockOverlay';
+import {GlobalProgressBar, triggerNavigationProgress} from './GlobalProgressBar';
 import {NEXA_EASE, PageTransition} from './MotionPrimitives';
-import {OfflineIndicator, PWAInstallButton} from './PWAInstallButton';
+import {PWAInstallButton} from './PWAInstallButton';
 import {QuickAddModal, type QuickAddKind} from './QuickAddModal';
 
 export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
@@ -143,8 +147,27 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
     setQuickAddOpen(true);
   };
 
+  const preloadRoute = (path: string) => {
+    if (path === '/app') void import('../pages/app/DashboardPage');
+    else if (path.startsWith('/app/tasks')) void import('../pages/app/TasksPage');
+    else if (path.startsWith('/app/ideas')) void import('../pages/app/IdeasPage');
+    else if (path.startsWith('/app/planner') || path.startsWith('/app/calendar'))
+      void import('../pages/app/PlannerCalendarPages');
+    else if (
+      path.startsWith('/app/projects') ||
+      path.startsWith('/app/goals') ||
+      path.startsWith('/app/habits')
+    )
+      void import('../pages/app/ProjectsGoalsHabitsPages');
+    else if (path.startsWith('/app/focus') || path.startsWith('/app/notes'))
+      void import('../pages/app/FocusNotesPages');
+    else if (path.startsWith('/app/analytics') || path.startsWith('/app/ai'))
+      void import('../pages/app/AnalyticsAiPages');
+  };
+
   return (
     <div className="min-h-screen flex bg-[#F8FAFC] dark:bg-[#0B1220] text-[#101828] dark:text-slate-100">
+      <GlobalProgressBar />
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828]">
         <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
@@ -175,6 +198,8 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
               <Link
                 key={item.to}
                 to={item.to}
+                onPointerEnter={() => preloadRoute(item.to)}
+                onClick={() => triggerNavigationProgress()}
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                   active
                     ? 'bg-blue-50 text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400'
@@ -288,25 +313,29 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
               aria-live="polite"
               title={
                 !isOnline
-                  ? `Offline mode — ${swReady ? 'PWA service worker cache active' : 'local IndexedDB active'}`
+                  ? 'Offline mode — changes are saved locally on this device and will sync automatically when reconnected'
                   : syncing
                     ? 'Syncing workspace with cloud...'
-                    : `Online${swReady ? ' · PWA offline cache active' : ''}${lastSyncAt ? ` · Last synced ${new Date(lastSyncAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : ''}`
+                    : `Online${swReady ? ' · Offline cache ready' : ''}${lastSyncAt ? ` · Last synced ${new Date(lastSyncAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : ''}`
               }
-              className="inline-flex items-center gap-1.5 px-1.5 sm:px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 select-none"
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium select-none transition-colors ${
+                !isOnline
+                  ? 'bg-amber-50/90 dark:bg-amber-950/35 text-amber-800 dark:text-amber-200 border border-amber-200/80 dark:border-amber-900/60'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
             >
-              <span
-                aria-hidden="true"
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  !isOnline
-                    ? 'bg-amber-500'
-                    : syncing
-                      ? 'bg-[#2563EB] animate-pulse'
-                      : 'bg-[#16A34A]'
-                }`}
-              />
-              <span className="hidden sm:inline">
-                {!isOnline ? 'Offline' : syncing ? 'Syncing' : 'Online'}
+              {!isOnline ? (
+                <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    syncing ? 'bg-[#2563EB] animate-pulse' : 'bg-[#16A34A]'
+                  }`}
+                />
+              )}
+              <span className={!isOnline ? 'inline whitespace-nowrap' : 'hidden sm:inline whitespace-nowrap'}>
+                {!isOnline ? 'Offline · Saved' : syncing ? 'Syncing' : 'Synced'}
               </span>
             </div>
 
@@ -360,6 +389,20 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
           </div>
         </header>
 
+        {/* Subtle Offline Reassurance Strip */}
+        {!isOnline && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-amber-50/80 dark:bg-amber-950/25 border-b border-amber-200/70 dark:border-amber-900/50 px-4 sm:px-6 py-1.5 flex items-center justify-center gap-2 text-xs text-amber-900 dark:text-amber-200"
+          >
+            <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              Working offline — your changes are saved locally on this device and will sync automatically when reconnected.
+            </span>
+          </div>
+        )}
+
         {/* Trial countdown strip on mobile */}
         {!isAdmin && entitlement.isTrial && (
           <div className="lg:hidden bg-blue-50 dark:bg-blue-950/40 border-b border-blue-200/70 dark:border-blue-900/60 px-4 py-2 flex items-center justify-between text-xs">
@@ -403,7 +446,10 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
               <Link
                 key={tab.to}
                 to={tab.to}
-                className={`flex flex-col items-center justify-center min-h-[44px] text-[11px] font-medium transition-colors ${
+                onTouchStart={() => preloadRoute(tab.to)}
+                onPointerEnter={() => preloadRoute(tab.to)}
+                onClick={() => triggerNavigationProgress()}
+                className={`flex flex-col items-center justify-center min-h-[44px] text-[11px] font-semibold active:scale-95 transition-all ${
                   active
                     ? 'text-[#2563EB] dark:text-blue-400'
                     : 'text-slate-500 dark:text-slate-400'
@@ -418,7 +464,7 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
           <button
             type="button"
             onClick={() => setMoreOpen(true)}
-            className="flex flex-col items-center justify-center min-h-[44px] text-[11px] font-medium text-slate-500 dark:text-slate-400"
+            className="flex flex-col items-center justify-center min-h-[44px] text-[11px] font-semibold text-slate-500 dark:text-slate-400 active:scale-95 transition-all"
           >
             <Menu className="w-5 h-5" />
             <span className="mt-0.5">More</span>
@@ -526,7 +572,10 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
                       <Link
                         key={item.to}
                         to={item.to}
-                        onClick={() => setMoreOpen(false)}
+                        onClick={() => {
+                          triggerNavigationProgress();
+                          setMoreOpen(false);
+                        }}
                         className={`flex items-center gap-2.5 px-3.5 py-3 rounded-xl border text-sm font-medium min-h-[48px] ${
                           active
                             ? 'border-[#2563EB] bg-blue-50/70 dark:bg-blue-950/40 text-[#2563EB] dark:text-blue-400'
@@ -594,7 +643,8 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
         )}
       </AnimatePresence>
 
-      <OfflineIndicator />
+      <AlarmManager />
+      <FocusLockOverlay />
     </div>
   );
 };

@@ -60,9 +60,26 @@ interface AppState {
   bootstrapAuth: () => Promise<void>;
   setSessionFromAuth: (user: ClientUser, entitlement: EntitlementSummary, token?: string) => Promise<void>;
   logout: () => Promise<void>;
-  refreshWorkspaceData: () => Promise<void>;
+  refreshWorkspaceData: (opts?: {silent?: boolean}) => Promise<void>;
   setDailyFocus: (focus: DailyFocusRecord | null) => Promise<void>;
   removeDailyFocusHistoryItem: (date: string) => Promise<void>;
+  upsertTaskLocal: (task: TaskRecord) => void;
+  removeTaskLocal: (id: string) => void;
+  upsertIdeaLocal: (idea: IdeaRecord) => void;
+  removeIdeaLocal: (id: string) => void;
+  upsertProjectLocal: (project: ProjectRecord) => void;
+  removeProjectLocal: (id: string) => void;
+  upsertGoalLocal: (goal: GoalRecord) => void;
+  removeGoalLocal: (id: string) => void;
+  upsertHabitLocal: (habit: HabitRecord) => void;
+  removeHabitLocal: (id: string) => void;
+  upsertNoteLocal: (note: NoteRecord) => void;
+  removeNoteLocal: (id: string) => void;
+  upsertJournalLocal: (entry: JournalRecord) => void;
+  removeJournalLocal: (id: string) => void;
+  upsertEventLocal: (ev: CalendarEventRecord) => void;
+  removeEventLocal: (id: string) => void;
+  addFocusSessionLocal: (session: FocusSessionRecord) => void;
   setTasks: (tasks: TaskRecord[]) => void;
   setIdeas: (ideas: IdeaRecord[]) => void;
   setProjects: (projects: ProjectRecord[]) => void;
@@ -112,6 +129,7 @@ const initialTheme = (() => {
 })();
 
 const initialIsDark = typeof document !== 'undefined' ? applyThemeToDom(initialTheme) : false;
+let inFlightPull: Promise<void> | null = null;
 
 export const useAppStore = create<AppState>((set, get) => ({
   authLoading: true,
@@ -323,174 +341,183 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
-  refreshWorkspaceData: async () => {
+  refreshWorkspaceData: async (opts) => {
     const {user, entitlement} = get();
     if (!user || !entitlement?.hasProductivityAccess) return;
 
     const dexie = getAccountDexie(user.id);
-    // Load local IndexedDB records first for instant offline-first UI responsiveness
-    const [
-      localTasks,
-      localIdeas,
-      localProjects,
-      localGoals,
-      localHabits,
-      localNotes,
-      localJournal,
-      localCalendar,
-      localFocus,
-      localDailyFocusMeta,
-      localDailyFocusHistoryMeta,
-    ] = await Promise.all([
-      dexie.tasks.toArray(),
-      dexie.ideas.toArray(),
-      dexie.projects.toArray(),
-      dexie.goals.toArray(),
-      dexie.habits.toArray(),
-      dexie.notes.toArray(),
-      dexie.journal.toArray(),
-      dexie.calendar.toArray(),
-      dexie.focusSessions.toArray(),
-      dexie.meta.get('dailyFocus'),
-      dexie.meta.get('dailyFocusHistory'),
-    ]);
-
-    const localDailyFocus = (localDailyFocusMeta?.value as DailyFocusRecord | null | undefined) ?? undefined;
-    const serverDailyFocus = (user.preferences?.dailyFocus as DailyFocusRecord | null | undefined) ?? undefined;
-    const mergedDailyFocus =
-      localDailyFocus &&
-      (!serverDailyFocus || localDailyFocus.updatedAt > serverDailyFocus.updatedAt)
-        ? localDailyFocus
-        : serverDailyFocus;
-
-    const localHistory = Array.isArray(localDailyFocusHistoryMeta?.value)
-      ? (localDailyFocusHistoryMeta.value as DailyFocusHistoryItem[])
-      : [];
-    const serverHistory = Array.isArray(user.preferences?.dailyFocusHistory)
-      ? (user.preferences.dailyFocusHistory as DailyFocusHistoryItem[])
-      : [];
-
-    const historyByDate = new Map<string, DailyFocusHistoryItem>();
-    for (const item of [...serverHistory, ...localHistory]) {
-      if (!item?.date || !item?.text?.trim()) continue;
-      const existing = historyByDate.get(item.date);
-      if (!existing || item.completedAt > existing.completedAt) {
-        historyByDate.set(item.date, item);
-      }
-    }
-    if (mergedDailyFocus?.completed && mergedDailyFocus.text?.trim()) {
-      const existing = historyByDate.get(mergedDailyFocus.date);
-      if (!existing || mergedDailyFocus.updatedAt > existing.completedAt) {
-        historyByDate.set(mergedDailyFocus.date, {
-          date: mergedDailyFocus.date,
-          text: mergedDailyFocus.text,
-          completedAt: mergedDailyFocus.updatedAt,
-        });
-      }
-    }
-    const mergedHistory = Array.from(historyByDate.values())
-      .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 180);
-
-    const mergedUser = {
-      ...user,
-      preferences: {
-        ...user.preferences,
-        ...(mergedDailyFocus !== undefined ? {dailyFocus: mergedDailyFocus} : {}),
-        ...(mergedHistory.length > 0 ? {dailyFocusHistory: mergedHistory} : {}),
-      },
-    };
-
-    set({
-      user: mergedUser,
-      tasks: localTasks.filter((r) => !r.deletedAt),
-      ideas: localIdeas.filter((r) => !r.deletedAt),
-      projects: localProjects.filter((r) => !r.deletedAt),
-      goals: localGoals.filter((r) => !r.deletedAt),
-      habits: localHabits.filter((r) => !r.deletedAt),
-      notes: localNotes.filter((r) => !r.deletedAt),
-      journal: localJournal.filter((r) => !r.deletedAt),
-      calendar: localCalendar.filter((r) => !r.deletedAt),
-      focusSessions: localFocus,
-    });
-
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-
-    set({syncing: true});
-    try {
-      const [pull, focusRes] = await Promise.all([
-        apiFetch<{
-          syncedAt: string;
-          tasks: TaskRecord[];
-          ideas: IdeaRecord[];
-          projects: ProjectRecord[];
-          goals: GoalRecord[];
-          habits: HabitRecord[];
-          notes: NoteRecord[];
-          journal: JournalRecord[];
-          calendar: CalendarEventRecord[];
-        }>('/api/productivity/sync/pull'),
-        apiFetch<{sessions: FocusSessionRecord[]}>('/api/productivity/focus'),
+    if (!opts?.silent) {
+      // Load local IndexedDB records first for instant offline-first UI responsiveness
+      const [
+        localTasks,
+        localIdeas,
+        localProjects,
+        localGoals,
+        localHabits,
+        localNotes,
+        localJournal,
+        localCalendar,
+        localFocus,
+        localDailyFocusMeta,
+        localDailyFocusHistoryMeta,
+      ] = await Promise.all([
+        dexie.tasks.toArray(),
+        dexie.ideas.toArray(),
+        dexie.projects.toArray(),
+        dexie.goals.toArray(),
+        dexie.habits.toArray(),
+        dexie.notes.toArray(),
+        dexie.journal.toArray(),
+        dexie.calendar.toArray(),
+        dexie.focusSessions.toArray(),
+        dexie.meta.get('dailyFocus'),
+        dexie.meta.get('dailyFocusHistory'),
       ]);
 
-      await dexie.transaction(
-        'rw',
-        [
-          dexie.tasks,
-          dexie.ideas,
-          dexie.projects,
-          dexie.goals,
-          dexie.habits,
-          dexie.notes,
-          dexie.journal,
-          dexie.calendar,
-          dexie.focusSessions,
-        ],
-        async () => {
-          await Promise.all([
-            dexie.tasks.clear(),
-            dexie.ideas.clear(),
-            dexie.projects.clear(),
-            dexie.goals.clear(),
-            dexie.habits.clear(),
-            dexie.notes.clear(),
-            dexie.journal.clear(),
-            dexie.calendar.clear(),
-            dexie.focusSessions.clear(),
-          ]);
-          await Promise.all([
-            dexie.tasks.bulkPut(pull.tasks),
-            dexie.ideas.bulkPut(pull.ideas),
-            dexie.projects.bulkPut(pull.projects),
-            dexie.goals.bulkPut(pull.goals),
-            dexie.habits.bulkPut(pull.habits),
-            dexie.notes.bulkPut(pull.notes),
-            dexie.journal.bulkPut(pull.journal),
-            dexie.calendar.bulkPut(pull.calendar),
-            dexie.focusSessions.bulkPut(focusRes.sessions),
-          ]);
+      const localDailyFocus = (localDailyFocusMeta?.value as DailyFocusRecord | null | undefined) ?? undefined;
+      const serverDailyFocus = (user.preferences?.dailyFocus as DailyFocusRecord | null | undefined) ?? undefined;
+      const mergedDailyFocus =
+        localDailyFocus &&
+        (!serverDailyFocus || localDailyFocus.updatedAt > serverDailyFocus.updatedAt)
+          ? localDailyFocus
+          : serverDailyFocus;
+
+      const localHistory = Array.isArray(localDailyFocusHistoryMeta?.value)
+        ? (localDailyFocusHistoryMeta.value as DailyFocusHistoryItem[])
+        : [];
+      const serverHistory = Array.isArray(user.preferences?.dailyFocusHistory)
+        ? (user.preferences.dailyFocusHistory as DailyFocusHistoryItem[])
+        : [];
+
+      const historyByDate = new Map<string, DailyFocusHistoryItem>();
+      for (const item of [...serverHistory, ...localHistory]) {
+        if (!item?.date || !item?.text?.trim()) continue;
+        const existing = historyByDate.get(item.date);
+        if (!existing || item.completedAt > existing.completedAt) {
+          historyByDate.set(item.date, item);
         }
-      );
+      }
+      if (mergedDailyFocus?.completed && mergedDailyFocus.text?.trim()) {
+        const existing = historyByDate.get(mergedDailyFocus.date);
+        if (!existing || mergedDailyFocus.updatedAt > existing.completedAt) {
+          historyByDate.set(mergedDailyFocus.date, {
+            date: mergedDailyFocus.date,
+            text: mergedDailyFocus.text,
+            completedAt: mergedDailyFocus.updatedAt,
+          });
+        }
+      }
+      const mergedHistory = Array.from(historyByDate.values())
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 180);
+
+      const mergedUser = {
+        ...user,
+        preferences: {
+          ...user.preferences,
+          ...(mergedDailyFocus !== undefined ? {dailyFocus: mergedDailyFocus} : {}),
+          ...(mergedHistory.length > 0 ? {dailyFocusHistory: mergedHistory} : {}),
+        },
+      };
 
       set({
-        tasks: pull.tasks.filter((r) => !r.deletedAt),
-        ideas: pull.ideas.filter((r) => !r.deletedAt),
-        projects: pull.projects.filter((r) => !r.deletedAt),
-        goals: pull.goals.filter((r) => !r.deletedAt),
-        habits: pull.habits.filter((r) => !r.deletedAt),
-        notes: pull.notes.filter((r) => !r.deletedAt),
-        journal: pull.journal.filter((r) => !r.deletedAt),
-        calendar: pull.calendar.filter((r) => !r.deletedAt),
-        focusSessions: focusRes.sessions,
-        lastSyncAt: pull.syncedAt,
-        syncing: false,
+        user: mergedUser,
+        tasks: localTasks.filter((r) => !r.deletedAt),
+        ideas: localIdeas.filter((r) => !r.deletedAt),
+        projects: localProjects.filter((r) => !r.deletedAt),
+        goals: localGoals.filter((r) => !r.deletedAt),
+        habits: localHabits.filter((r) => !r.deletedAt),
+        notes: localNotes.filter((r) => !r.deletedAt),
+        journal: localJournal.filter((r) => !r.deletedAt),
+        calendar: localCalendar.filter((r) => !r.deletedAt),
+        focusSessions: localFocus,
       });
-    } catch (err) {
-      set({syncing: false});
-      if (err instanceof ApiError && err.code === 'SUBSCRIPTION_REQUIRED') {
-        await get().bootstrapAuth();
-      }
     }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (inFlightPull) return inFlightPull;
+
+    if (!opts?.silent) set({syncing: true});
+    inFlightPull = (async () => {
+      try {
+        const [pull, focusRes] = await Promise.all([
+          apiFetch<{
+            syncedAt: string;
+            tasks: TaskRecord[];
+            ideas: IdeaRecord[];
+            projects: ProjectRecord[];
+            goals: GoalRecord[];
+            habits: HabitRecord[];
+            notes: NoteRecord[];
+            journal: JournalRecord[];
+            calendar: CalendarEventRecord[];
+          }>('/api/productivity/sync/pull'),
+          apiFetch<{sessions: FocusSessionRecord[]}>('/api/productivity/focus'),
+        ]);
+
+        await dexie.transaction(
+          'rw',
+          [
+            dexie.tasks,
+            dexie.ideas,
+            dexie.projects,
+            dexie.goals,
+            dexie.habits,
+            dexie.notes,
+            dexie.journal,
+            dexie.calendar,
+            dexie.focusSessions,
+          ],
+          async () => {
+            await Promise.all([
+              dexie.tasks.clear(),
+              dexie.ideas.clear(),
+              dexie.projects.clear(),
+              dexie.goals.clear(),
+              dexie.habits.clear(),
+              dexie.notes.clear(),
+              dexie.journal.clear(),
+              dexie.calendar.clear(),
+              dexie.focusSessions.clear(),
+            ]);
+            await Promise.all([
+              dexie.tasks.bulkPut(pull.tasks),
+              dexie.ideas.bulkPut(pull.ideas),
+              dexie.projects.bulkPut(pull.projects),
+              dexie.goals.bulkPut(pull.goals),
+              dexie.habits.bulkPut(pull.habits),
+              dexie.notes.bulkPut(pull.notes),
+              dexie.journal.bulkPut(pull.journal),
+              dexie.calendar.bulkPut(pull.calendar),
+              dexie.focusSessions.bulkPut(focusRes.sessions),
+            ]);
+          }
+        );
+
+        set({
+          tasks: pull.tasks.filter((r) => !r.deletedAt),
+          ideas: pull.ideas.filter((r) => !r.deletedAt),
+          projects: pull.projects.filter((r) => !r.deletedAt),
+          goals: pull.goals.filter((r) => !r.deletedAt),
+          habits: pull.habits.filter((r) => !r.deletedAt),
+          notes: pull.notes.filter((r) => !r.deletedAt),
+          journal: pull.journal.filter((r) => !r.deletedAt),
+          calendar: pull.calendar.filter((r) => !r.deletedAt),
+          focusSessions: focusRes.sessions,
+          lastSyncAt: pull.syncedAt,
+          syncing: false,
+        });
+      } catch (err) {
+        set({syncing: false});
+        if (err instanceof ApiError && err.code === 'SUBSCRIPTION_REQUIRED') {
+          await get().bootstrapAuth();
+        }
+      } finally {
+        inFlightPull = null;
+      }
+    })();
+
+    return inFlightPull;
   },
 
   setDailyFocus: async (focus) => {
@@ -597,6 +624,112 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch {
       // Saved in Dexie meta
     }
+  },
+
+  upsertTaskLocal: (task) => {
+    set((s) => ({
+      tasks: [task, ...s.tasks.filter((t) => t.id !== task.id)],
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).tasks.put(task).catch(() => {});
+  },
+  removeTaskLocal: (id) => {
+    set((s) => ({tasks: s.tasks.filter((t) => t.id !== id)}));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).tasks.delete(id).catch(() => {});
+  },
+  upsertIdeaLocal: (idea) => {
+    set((s) => ({
+      ideas: [idea, ...s.ideas.filter((i) => i.id !== idea.id)],
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).ideas.put(idea).catch(() => {});
+  },
+  removeIdeaLocal: (id) => {
+    set((s) => ({ideas: s.ideas.filter((i) => i.id !== id)}));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).ideas.delete(id).catch(() => {});
+  },
+  upsertProjectLocal: (project) => {
+    set((s) => ({
+      projects: [project, ...s.projects.filter((p) => p.id !== project.id)],
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).projects.put(project).catch(() => {});
+  },
+  removeProjectLocal: (id) => {
+    set((s) => ({projects: s.projects.filter((p) => p.id !== id)}));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).projects.delete(id).catch(() => {});
+  },
+  upsertGoalLocal: (goal) => {
+    set((s) => ({
+      goals: [goal, ...s.goals.filter((g) => g.id !== goal.id)],
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).goals.put(goal).catch(() => {});
+  },
+  removeGoalLocal: (id) => {
+    set((s) => ({goals: s.goals.filter((g) => g.id !== id)}));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).goals.delete(id).catch(() => {});
+  },
+  upsertHabitLocal: (habit) => {
+    set((s) => ({
+      habits: [habit, ...s.habits.filter((h) => h.id !== habit.id)],
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).habits.put(habit).catch(() => {});
+  },
+  removeHabitLocal: (id) => {
+    set((s) => ({habits: s.habits.filter((h) => h.id !== id)}));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).habits.delete(id).catch(() => {});
+  },
+  upsertNoteLocal: (note) => {
+    set((s) => ({
+      notes: [note, ...s.notes.filter((n) => n.id !== note.id)],
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).notes.put(note).catch(() => {});
+  },
+  removeNoteLocal: (id) => {
+    set((s) => ({notes: s.notes.filter((n) => n.id !== id)}));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).notes.delete(id).catch(() => {});
+  },
+  upsertJournalLocal: (entry) => {
+    set((s) => ({
+      journal: [entry, ...s.journal.filter((j) => j.id !== entry.id)],
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).journal.put(entry).catch(() => {});
+  },
+  removeJournalLocal: (id) => {
+    set((s) => ({journal: s.journal.filter((j) => j.id !== id)}));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).journal.delete(id).catch(() => {});
+  },
+  upsertEventLocal: (ev) => {
+    set((s) => ({
+      calendar: [...s.calendar.filter((c) => c.id !== ev.id), ev].sort((a, b) =>
+        a.startAt.localeCompare(b.startAt)
+      ),
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).calendar.put(ev).catch(() => {});
+  },
+  removeEventLocal: (id) => {
+    set((s) => ({calendar: s.calendar.filter((c) => c.id !== id)}));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).calendar.delete(id).catch(() => {});
+  },
+  addFocusSessionLocal: (session) => {
+    set((s) => ({
+      focusSessions: [session, ...s.focusSessions.filter((f) => f.id !== session.id)],
+    }));
+    const uid = get().user?.id;
+    if (uid) getAccountDexie(uid).focusSessions.put(session).catch(() => {});
   },
 
   setTasks: (tasks) => set({tasks}),

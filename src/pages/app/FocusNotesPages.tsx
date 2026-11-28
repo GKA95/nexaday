@@ -1,164 +1,104 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Bold, BookOpen, Italic, List, Pause, Play, RotateCcw, Square, Timer, Trash2} from 'lucide-react';
+import {
+  Bold,
+  BookOpen,
+  Italic,
+  List,
+  Lock,
+  Pause,
+  Play,
+  RotateCcw,
+  Square,
+  Timer,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import type {JournalRecord, NoteRecord} from '../../../shared/types';
 import {apiFetch} from '../../lib/api';
+import {useFocusTimerStore, type FocusTimerMode} from '../../lib/focusTimer';
+import {formatIsoTime12h, toLocalDateKey} from '../../lib/time';
 import {useAppStore} from '../../store/useAppStore';
 
-const TIMER_STATE_KEY = 'nexaday_active_focus_timer';
-
-interface PersistedTimer {
-  mode: 'focus' | 'short_break' | 'long_break';
-  plannedMinutes: number;
-  running: boolean;
-  startedAt: string;
-  targetEndMs: number;
-  pausedRemainingSec: number;
-  linkedTaskId: string;
-}
-
 export const FocusPage: React.FC = () => {
-  const {tasks, focusSessions, refreshWorkspaceData, showToast} = useAppStore();
-  const [focusMins, setFocusMins] = useState(25);
-  const [shortBreakMins, setShortBreakMins] = useState(5);
-  const [longBreakMins, setLongBreakMins] = useState(15);
+  const {tasks, focusSessions, addFocusSessionLocal, showToast} = useAppStore();
+  const {
+    mode,
+    plannedMinutes,
+    running,
+    strictLock,
+    startedAt,
+    targetEndMs,
+    pausedRemainingSec,
+    linkedTaskId,
+    selectMode,
+    setLinkedTaskId,
+    setStrictLock,
+    startOrResume,
+    pauseTimer,
+    resetTimer,
+  } = useFocusTimerStore();
 
-  const [timerState, setTimerState] = useState<PersistedTimer>(() => {
-    try {
-      const saved = localStorage.getItem(TIMER_STATE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return {
-      mode: 'focus',
-      plannedMinutes: 25,
-      running: false,
-      startedAt: new Date().toISOString(),
-      targetEndMs: 0,
-      pausedRemainingSec: 25 * 60,
-      linkedTaskId: '',
-    };
-  });
+  const [focusMinsInput, setFocusMinsInput] = useState('25');
+  const [shortBreakInput, setShortBreakInput] = useState('5');
+  const [longBreakInput, setLongBreakInput] = useState('15');
+  const [remainingSec, setRemainingSec] = useState<number>(pausedRemainingSec);
 
-  const [remainingSec, setRemainingSec] = useState<number>(timerState.pausedRemainingSec);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(TIMER_STATE_KEY, JSON.stringify(timerState));
-    } catch {
-      // ignore
-    }
-  }, [timerState]);
-
-  const playGentleChime = () => {
-    try {
-      const ctx = new AudioContext();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(528, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.85);
-    } catch {
-      // ignore audio restrictions
-    }
+  const parseDuration = (raw: string, fallback: number, min = 1, max = 240): number => {
+    const n = parseInt(raw.trim(), 10);
+    if (Number.isNaN(n) || n <= 0) return fallback;
+    return Math.max(min, Math.min(max, n));
   };
 
   useEffect(() => {
-    if (!timerState.running) {
-      setRemainingSec(timerState.pausedRemainingSec);
+    if (!running) {
+      setRemainingSec(pausedRemainingSec);
       return;
     }
-
     const tick = () => {
-      const diff = Math.max(0, Math.ceil((timerState.targetEndMs - Date.now()) / 1000));
-      setRemainingSec(diff);
-      if (diff === 0) {
-        playGentleChime();
-        const completedSession = {
-          mode: timerState.mode,
-          plannedMinutes: timerState.plannedMinutes,
-          actualMinutes: timerState.plannedMinutes,
-          linkedTaskId: timerState.linkedTaskId || null,
-          startedAt: timerState.startedAt,
-          endedAt: new Date().toISOString(),
-          completed: true,
-        };
-        setTimerState((prev) => ({
-          ...prev,
-          running: false,
-          pausedRemainingSec: prev.plannedMinutes * 60,
-        }));
-        apiFetch('/api/productivity/focus', {
-          method: 'POST',
-          body: JSON.stringify(completedSession),
-        })
-          .then(() => refreshWorkspaceData())
-          .catch(() => {});
-        showToast('Focus session completed');
-      }
+      setRemainingSec(Math.max(0, Math.ceil((targetEndMs - Date.now()) / 1000)));
     };
-
     tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [timerState.running, timerState.targetEndMs]);
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [running, targetEndMs, pausedRemainingSec]);
 
-  const selectMode = (mode: 'focus' | 'short_break' | 'long_break', mins: number) => {
-    setTimerState({
+  const stopAndLog = () => {
+    const elapsedMins = Math.max(1, Math.round((plannedMinutes * 60 - remainingSec) / 60));
+    const endedAt = new Date().toISOString();
+    addFocusSessionLocal({
+      id: `foc_${Date.now()}`,
+      userId: 'local',
       mode,
-      plannedMinutes: mins,
-      running: false,
-      startedAt: new Date().toISOString(),
-      targetEndMs: 0,
-      pausedRemainingSec: mins * 60,
-      linkedTaskId: timerState.linkedTaskId,
+      plannedMinutes,
+      actualMinutes: elapsedMins,
+      category: 'General',
+      linkedTaskId: linkedTaskId || null,
+      linkedProjectId: null,
+      startedAt,
+      endedAt,
+      completed: false,
+      createdAt: endedAt,
     });
-  };
-
-  const startOrResume = () => {
-    const secs = timerState.pausedRemainingSec > 0 ? timerState.pausedRemainingSec : timerState.plannedMinutes * 60;
-    setTimerState((prev) => ({
-      ...prev,
-      running: true,
-      startedAt: prev.targetEndMs === 0 ? new Date().toISOString() : prev.startedAt,
-      targetEndMs: Date.now() + secs * 1000,
-    }));
-  };
-
-  const pauseTimer = () => {
-    const rem = Math.max(0, Math.ceil((timerState.targetEndMs - Date.now()) / 1000));
-    setTimerState((prev) => ({
-      ...prev,
-      running: false,
-      pausedRemainingSec: rem,
-    }));
-  };
-
-  const stopAndLog = async () => {
-    const elapsedMins = Math.max(
-      1,
-      Math.round((timerState.plannedMinutes * 60 - remainingSec) / 60)
-    );
-    await apiFetch('/api/productivity/focus', {
+    resetTimer(plannedMinutes);
+    showToast(`Logged ${elapsedMins} minute(s) of focus`);
+    apiFetch('/api/productivity/focus', {
       method: 'POST',
       body: JSON.stringify({
-        mode: timerState.mode,
-        plannedMinutes: timerState.plannedMinutes,
+        mode,
+        plannedMinutes,
         actualMinutes: elapsedMins,
-        linkedTaskId: timerState.linkedTaskId || null,
-        startedAt: timerState.startedAt,
-        endedAt: new Date().toISOString(),
+        linkedTaskId: linkedTaskId || null,
+        startedAt,
+        endedAt,
         completed: false,
       }),
-    });
-    selectMode(timerState.mode, timerState.plannedMinutes);
-    await refreshWorkspaceData();
-    showToast(`Logged ${elapsedMins} minute(s) of focus`);
+    }).catch(() => {});
   };
+
+  const focusMinsVal = parseDuration(focusMinsInput, 25);
+  const shortMinsVal = parseDuration(shortBreakInput, 5);
+  const longMinsVal = parseDuration(longBreakInput, 15);
 
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, '0');
   const ss = String(remainingSec % 60).padStart(2, '0');
@@ -168,27 +108,31 @@ export const FocusPage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <Timer className="w-6 h-6 text-[#2563EB]" />
-          <span>Focus Mode & Time Tracking</span>
+          <span>Focus Mode & Strict Screen Lock</span>
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Timestamp-persistent timer that recovers accurately even if your browser suspends the tab.
+          When Strict Focus Lock is ON, the entire NexaDay workspace locks until the countdown reaches{' '}
+          <strong>00:00</strong> to eliminate distractions on mobile and desktop.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 sm:p-8 text-center space-y-6">
-          <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
-            {[
-              ['focus', `Focus (${focusMins}m)`, focusMins],
-              ['short_break', `Short Break (${shortBreakMins}m)`, shortBreakMins],
-              ['long_break', `Long Break (${longBreakMins}m)`, longBreakMins],
-            ].map(([m, label, mins]) => (
+          <div className="inline-flex flex-wrap justify-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900">
+            {(
+              [
+                ['focus', `Focus (${focusMinsVal}m)`, focusMinsVal],
+                ['short_break', `Short Break (${shortMinsVal}m)`, shortMinsVal],
+                ['long_break', `Long Break (${longMinsVal}m)`, longMinsVal],
+              ] as Array<[FocusTimerMode, string, number]>
+            ).map(([m, label, mins]) => (
               <button
-                key={String(m)}
+                key={m}
                 type="button"
-                onClick={() => selectMode(m as PersistedTimer['mode'], Number(mins))}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold ${
-                  timerState.mode === m
+                disabled={running}
+                onClick={() => selectMode(m, mins)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold disabled:opacity-60 ${
+                  mode === m
                     ? 'bg-white dark:bg-[#101828] text-[#2563EB] shadow-xs'
                     : 'text-slate-500'
                 }`}
@@ -202,12 +146,10 @@ export const FocusPage: React.FC = () => {
             {mm}:{ss}
           </div>
 
-          <div className="max-w-xs mx-auto">
+          <div className="max-w-sm mx-auto space-y-3">
             <select
-              value={timerState.linkedTaskId}
-              onChange={(e) =>
-                setTimerState((p) => ({...p, linkedTaskId: e.target.value}))
-              }
+              value={linkedTaskId}
+              onChange={(e) => setLinkedTaskId(e.target.value)}
               className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs"
             >
               <option value="">Link to task (optional)</option>
@@ -219,17 +161,39 @@ export const FocusPage: React.FC = () => {
                   </option>
                 ))}
             </select>
+
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => setStrictLock(!strictLock)}
+              className={`w-full rounded-xl border px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
+                strictLock
+                  ? 'border-[#2563EB] bg-blue-50/70 dark:bg-blue-950/30 text-[#2563EB] dark:text-blue-400'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                {strictLock ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                <span>Strict Focus Lock (Freeze App Screen)</span>
+              </span>
+              <span>{strictLock ? 'ON' : 'OFF'}</span>
+            </button>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 text-left leading-relaxed">
+              {strictLock
+                ? 'App screen stays locked in fullscreen until 00:00. Note: Web browsers cannot override your phone’s physical power/home buttons—pair with App Pinning or Guided Access if needed.'
+                : 'Relaxed mode: You can pause or navigate freely while the timer counts down.'}
+            </p>
           </div>
 
-          <div className="flex items-center justify-center gap-3">
-            {!timerState.running ? (
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {!running ? (
               <button
                 type="button"
                 onClick={startOrResume}
-                className="min-h-[46px] px-6 rounded-xl bg-[#2563EB] text-white text-sm font-semibold inline-flex items-center gap-2"
+                className="min-h-[46px] px-6 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold inline-flex items-center gap-2"
               >
                 <Play className="w-4 h-4" />
-                <span>Start</span>
+                <span>{strictLock ? 'Start & Lock Screen' : 'Start Focus'}</span>
               </button>
             ) : (
               <button
@@ -251,7 +215,7 @@ export const FocusPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => selectMode(timerState.mode, timerState.plannedMinutes)}
+              onClick={() => resetTimer(plannedMinutes)}
               className="min-h-[46px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500"
               aria-label="Reset timer"
             >
@@ -259,40 +223,53 @@ export const FocusPage: React.FC = () => {
             </button>
           </div>
 
+          {/* Clearable custom duration inputs */}
           <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 gap-3 text-xs">
-            <label>
-              Focus (min)
-              <input
-                type="number"
-                min={5}
-                max={120}
-                value={focusMins}
-                onChange={(e) => setFocusMins(Number(e.target.value) || 25)}
-                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1 text-center tabular-nums"
-              />
-            </label>
-            <label>
-              Short Break
-              <input
-                type="number"
-                min={1}
-                max={30}
-                value={shortBreakMins}
-                onChange={(e) => setShortBreakMins(Number(e.target.value) || 5)}
-                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1 text-center tabular-nums"
-              />
-            </label>
-            <label>
-              Long Break
-              <input
-                type="number"
-                min={5}
-                max={60}
-                value={longBreakMins}
-                onChange={(e) => setLongBreakMins(Number(e.target.value) || 15)}
-                className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2 py-1 text-center tabular-nums"
-              />
-            </label>
+            {(
+              [
+                ['Focus (min)', focusMinsInput, setFocusMinsInput, 'focus', 25],
+                ['Short Break', shortBreakInput, setShortBreakInput, 'short_break', 5],
+                ['Long Break', longBreakInput, setLongBreakInput, 'long_break', 15],
+              ] as const
+            ).map(([label, val, setter, targetMode, fallback]) => (
+              <label key={targetMode} className="block">
+                <span className="text-slate-600 dark:text-slate-300 font-medium">{label}</span>
+                <div className="mt-1 flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 overflow-hidden">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={val}
+                    onChange={(e) => {
+                      const clean = e.target.value.replace(/[^0-9]/g, '').slice(0, 3);
+                      setter(clean);
+                      const n = parseInt(clean, 10);
+                      if (!running && mode === targetMode && !Number.isNaN(n) && n >= 1 && n <= 240) {
+                        selectMode(targetMode, n);
+                      }
+                    }}
+                    onBlur={() => {
+                      if (!val.trim()) return;
+                      const safe = parseDuration(val, fallback);
+                      setter(String(safe));
+                      if (!running && mode === targetMode) selectMode(targetMode, safe);
+                    }}
+                    placeholder={String(fallback)}
+                    className="w-full bg-transparent px-2 py-1.5 text-center tabular-nums focus:outline-none"
+                  />
+                  {val !== '' && (
+                    <button
+                      type="button"
+                      onClick={() => setter('')}
+                      aria-label={`Clear ${label}`}
+                      className="pr-1.5 text-slate-400 hover:text-red-500"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </label>
+            ))}
           </div>
         </div>
 
@@ -310,7 +287,7 @@ export const FocusPage: React.FC = () => {
                   <div>
                     <div className="font-semibold capitalize">{s.mode.replace('_', ' ')}</div>
                     <div className="text-slate-400 tabular-nums">
-                      {s.startedAt.slice(0, 16).replace('T', ' ')}
+                      {s.startedAt.slice(0, 10)} · {formatIsoTime12h(s.startedAt)}
                     </div>
                   </div>
                   <div className="font-bold tabular-nums">{s.actualMinutes} min</div>
@@ -325,17 +302,24 @@ export const FocusPage: React.FC = () => {
 };
 
 export const NotesJournalPage: React.FC = () => {
-  const {notes, journal, refreshWorkspaceData, showToast} = useAppStore();
+  const {
+    notes,
+    journal,
+    upsertNoteLocal,
+    removeNoteLocal,
+    upsertJournalLocal,
+    removeJournalLocal,
+    showToast,
+  } = useAppStore();
   const [tab, setTab] = useState<'notes' | 'journal'>('notes');
   const [noteTitle, setNoteTitle] = useState('');
   const editorRef = useRef<HTMLDivElement>(null);
 
   // Journal fields
-  const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
+  const [entryDate, setEntryDate] = useState(() => toLocalDateKey());
   const [period, setPeriod] = useState<'morning' | 'evening' | 'daily'>('daily');
   const [mood, setMood] = useState('Focused');
   const [achievements, setAchievements] = useState('');
-  const [challenges, setChallenges] = useState('');
   const [lessons, setLessons] = useState('');
   const [reflection, setReflection] = useState('');
 
@@ -348,39 +332,45 @@ export const NotesJournalPage: React.FC = () => {
     e.preventDefault();
     const html = editorRef.current?.innerHTML || '';
     if (!noteTitle.trim()) return;
-    await apiFetch('/api/productivity/notes', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: noteTitle.trim(),
-        contentHtml: html,
-      }),
-    });
-    setNoteTitle('');
-    if (editorRef.current) editorRef.current.innerHTML = '';
-    await refreshWorkspaceData();
-    showToast('Note saved');
+    try {
+      const res = await apiFetch<{note: NoteRecord}>('/api/productivity/notes', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: noteTitle.trim(),
+          contentHtml: html,
+        }),
+      });
+      if (res.note) upsertNoteLocal(res.note);
+      setNoteTitle('');
+      if (editorRef.current) editorRef.current.innerHTML = '';
+      showToast('Note saved');
+    } catch {
+      showToast('Unable to save note');
+    }
   };
 
   const saveJournal = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/productivity/journal', {
-      method: 'POST',
-      body: JSON.stringify({
-        entryDate,
-        period,
-        mood,
-        achievements,
-        challenges,
-        lessons,
-        reflection,
-      }),
-    });
-    setAchievements('');
-    setChallenges('');
-    setLessons('');
-    setReflection('');
-    await refreshWorkspaceData();
-    showToast('Private journal entry saved');
+    try {
+      const res = await apiFetch<{entry: JournalRecord}>('/api/productivity/journal', {
+        method: 'POST',
+        body: JSON.stringify({
+          entryDate,
+          period,
+          mood,
+          achievements,
+          lessons,
+          reflection,
+        }),
+      });
+      if (res.entry) upsertJournalLocal(res.entry);
+      setAchievements('');
+      setLessons('');
+      setReflection('');
+      showToast('Private journal entry saved');
+    } catch {
+      showToast('Unable to save journal entry');
+    }
   };
 
   return (
@@ -481,9 +471,9 @@ export const NotesJournalPage: React.FC = () => {
                   <h3 className="font-bold">{n.title}</h3>
                   <button
                     type="button"
-                    onClick={async () => {
-                      await apiFetch(`/api/productivity/notes/${n.id}`, {method: 'DELETE'});
-                      await refreshWorkspaceData();
+                    onClick={() => {
+                      removeNoteLocal(n.id);
+                      apiFetch(`/api/productivity/notes/${n.id}`, {method: 'DELETE'}).catch(() => {});
                     }}
                     className="p-1.5 text-slate-400 hover:text-red-600"
                   >
@@ -572,9 +562,9 @@ export const NotesJournalPage: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={async () => {
-                      await apiFetch(`/api/productivity/journal/${j.id}`, {method: 'DELETE'});
-                      await refreshWorkspaceData();
+                    onClick={() => {
+                      removeJournalLocal(j.id);
+                      apiFetch(`/api/productivity/journal/${j.id}`, {method: 'DELETE'}).catch(() => {});
                     }}
                     className="text-slate-400 hover:text-red-600"
                   >

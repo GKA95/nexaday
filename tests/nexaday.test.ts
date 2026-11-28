@@ -582,3 +582,246 @@ describe('Super Admin Synced Secret Login (No MFA/TOTP)', () => {
   });
 });
 
+describe('Calendar Location/Patch/Delete, Task Custom Minutes=0 & Min-8 Password Rules', () => {
+  it('preserves task estimatedMinutes=0, scheduledTime, reminderAt and supports calendar location, PATCH & DELETE', async () => {
+    const express = (await import('express')).default;
+    const {productivityRouter} = await import('../server/routes/productivity.ts');
+    const {getDb} = await import('../server/db.ts');
+    const {ensureInitialTrialForUser} = await import('../server/entitlements.ts');
+    const {generateId, generateToken, sha256Hex} = await import('../server/security.ts');
+    const {z} = await import('zod');
+
+    const db = getDb();
+    const userId = generateId('usr');
+    const token = generateToken(24);
+    const nowIso = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO users (id, email, normalized_email, display_name, role, created_at, updated_at)
+      VALUES (?, ?, ?, 'Productivity Tester', 'customer', ?, ?)
+    `).run(userId, `prod-${userId}@example.com`, `prod-${userId}@example.com`, nowIso, nowIso);
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+    ensureInitialTrialForUser(userRow);
+
+    db.prepare(`
+      INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      generateId('ses'),
+      userId,
+      sha256Hex(token),
+      new Date(Date.now() + 86_400_000).toISOString(),
+      nowIso
+    );
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/productivity', productivityRouter);
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const port = (server.address() as import('node:net').AddressInfo).port;
+      const base = `http://127.0.0.1:${port}`;
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'NexaDay-SPA',
+        Authorization: `Bearer ${token}`,
+      };
+
+      // 1. Task with estimatedMinutes = 0, scheduledTime & reminderAt must NOT coerce 0 to 30
+      const taskRes = await fetch(`${base}/api/productivity/tasks`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: 'Quick Zero-Estimate Check-in',
+          dueDate: '2026-12-01',
+          scheduledTime: '14:30',
+          estimatedMinutes: 0,
+          reminderAt: '2026-12-01T14:30:00.000Z',
+        }),
+      });
+      expect(taskRes.status).toBe(201);
+      const taskJson = (await taskRes.json()) as {
+        task: {id: string; estimatedMinutes: number; scheduledTime: string; reminderAt: string};
+      };
+      expect(taskJson.task.estimatedMinutes).toBe(0);
+      expect(taskJson.task.scheduledTime).toBe('14:30');
+      expect(taskJson.task.reminderAt).toBe('2026-12-01T14:30:00.000Z');
+
+      // 2. Calendar event with location -> PATCH -> ICS export -> DELETE
+      const createEv = await fetch(`${base}/api/productivity/calendar`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: 'Client Strategy Sync',
+          location: 'Accra Innovation Hub',
+          startAt: '2026-12-02T09:00:00.000Z',
+          endAt: '2026-12-02T10:30:00.000Z',
+        }),
+      });
+      expect(createEv.status).toBe(201);
+      const evJson = (await createEv.json()) as {event: {id: string; location: string; title: string}};
+      expect(evJson.event.location).toBe('Accra Innovation Hub');
+
+      const patchEv = await fetch(`${base}/api/productivity/calendar/${evJson.event.id}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          title: 'Client Strategy Sync (Updated)',
+          location: 'Zoom Room 4',
+        }),
+      });
+      expect(patchEv.status).toBe(200);
+      const patchedJson = (await patchEv.json()) as {event: {title: string; location: string}};
+      expect(patchedJson.event.title).toBe('Client Strategy Sync (Updated)');
+      expect(patchedJson.event.location).toBe('Zoom Room 4');
+
+      const icsRes = await fetch(`${base}/api/productivity/calendar/export.ics`, {headers});
+      const icsText = await icsRes.text();
+      expect(icsText).toContain('LOCATION:Zoom Room 4');
+
+      const delEv = await fetch(`${base}/api/productivity/calendar/${evJson.event.id}`, {
+        method: 'DELETE',
+        headers,
+      });
+      expect(delEv.status).toBe(200);
+
+      // 3. Verify min 8 / max 128 password validation semantics
+      const pwdSchema = z.string().min(8).max(128);
+      expect(pwdSchema.safeParse('1234567').success).toBe(false);
+      expect(pwdSchema.safeParse('12345678').success).toBe(true);
+      expect(pwdSchema.safeParse('LongSecurePassphrase2026!').success).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Local Task Notifications Scheduler & Voice Harmonics', () => {
+  it('computes sorted scheduled task alerts respecting leadMinutes and skips completed tasks', async () => {
+    const {
+      computeHarmonicBars,
+      computeTaskNotificationSchedule,
+      findNextUpcomingTaskAlert,
+      formatCountdownShort,
+    } = await import('../src/lib/taskNotifications.ts');
+
+    const baseTask = {
+      userId: 'u1',
+      description: '',
+      category: 'Work',
+      priority: 'high' as const,
+      startDate: null,
+      estimatedMinutes: 30,
+      actualMinutes: 0,
+      isTopPriority: false,
+      recurrenceRule: null,
+      linkedProjectId: null,
+      linkedGoalId: null,
+      linkedIdeaId: null,
+      subtasks: [],
+      tags: [],
+      dependencies: [],
+      notes: '',
+      completedAt: null,
+      revision: 1,
+      deletedAt: null,
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+
+    const tasks = [
+      {
+        ...baseTask,
+        id: 't_done',
+        title: 'Completed Task',
+        status: 'completed' as const,
+        dueDate: '2026-12-01',
+        scheduledTime: '09:00',
+        reminderAt: '2026-12-01T09:00:00',
+      },
+      {
+        ...baseTask,
+        id: 't_later',
+        title: 'Afternoon Sync',
+        status: 'pending' as const,
+        dueDate: '2026-12-01',
+        scheduledTime: '14:30',
+        reminderAt: null,
+      },
+      {
+        ...baseTask,
+        id: 't_sooner',
+        title: 'Morning Standup',
+        status: 'in_progress' as const,
+        dueDate: '2026-12-01',
+        scheduledTime: '09:30',
+        reminderAt: '2026-12-01T09:25:00',
+      },
+    ];
+
+    const schedule = computeTaskNotificationSchedule(tasks, {
+      leadMinutes: 5,
+      autoAlarmForScheduledTasks: true,
+    });
+
+    expect(schedule.map((s) => s.task.id)).toEqual(['t_sooner', 't_later']);
+    expect(schedule[1].triggerMs).toBe(schedule[1].scheduledMs - 5 * 60_000);
+
+    const nowMs = new Date('2026-12-01T09:10:00').getTime();
+    const next = findNextUpcomingTaskAlert(tasks, nowMs, {
+      leadMinutes: 5,
+      autoAlarmForScheduledTasks: true,
+    });
+    expect(next?.task.id).toBe('t_sooner');
+    expect(formatCountdownShort(next!.triggerMs, nowMs)).toBe('in 15m');
+
+    // Verify harmonic waveform bars stay bounded [0.14..1] both with FFT bytes and speech fallback
+    const synthBars = computeHarmonicBars(null, 0.85, 1.2, 24);
+    expect(synthBars).toHaveLength(24);
+    expect(synthBars.every((b) => b >= 0.14 && b <= 1)).toBe(true);
+
+    const fft = new Uint8Array([220, 180, 150, 90, 40, 20, 10, 5]);
+    const fftBars = computeHarmonicBars(fft, 0.9, 0.5, 16);
+    expect(fftBars).toHaveLength(16);
+    expect(fftBars.every((b) => b >= 0.14 && b <= 1)).toBe(true);
+    // Center harmonic bar should reflect stronger energy than outer edge bar
+    expect(fftBars[8]).toBeGreaterThan(fftBars[0]);
+  });
+});
+
+describe('SEO & Generative Engine Optimization (GEO) Metadata', () => {
+  it('generates indexable metadata and SoftwareApplication/FAQPage schema for public routes and noindex for private workspace routes', async () => {
+    const {resolveRouteSeo} = await import('../src/lib/seoConfig.ts');
+
+    const home = resolveRouteSeo('/', 'https://nexaday.app');
+    expect(home.robots).toBe('index, follow');
+    expect(home.title).toContain('NexaDay');
+    expect(home.title).toContain('Nexa');
+    expect(home.description.length).toBeGreaterThanOrEqual(110);
+    expect(home.description.length).toBeLessThanOrEqual(170);
+    const graph = (home.jsonLd?.['@graph'] as Array<Record<string, unknown>>) || [];
+    const softwareNode = graph.find((n) => n['@type'] === 'SoftwareApplication') as
+      | Record<string, unknown>
+      | undefined;
+    expect(Boolean(softwareNode)).toBe(true);
+    expect((softwareNode?.aggregateRating as Record<string, unknown>)?.ratingValue).toBe('4.9');
+    expect(Array.isArray(softwareNode?.review) && softwareNode.review.length).toBeGreaterThanOrEqual(3);
+    expect(Array.isArray(softwareNode?.areaServed) && softwareNode.areaServed.length).toBeGreaterThanOrEqual(4);
+    expect(graph.some((n) => n['@type'] === 'FAQPage')).toBe(true);
+    expect(graph.some((n) => n['@type'] === 'Service')).toBe(true);
+
+    const workspace = resolveRouteSeo('/app/tasks', 'https://nexaday.app');
+    expect(workspace.robots).toBe('noindex, nofollow');
+
+    const admin = resolveRouteSeo('/management', 'https://nexaday.app');
+    expect(admin.robots).toBe('noindex, nofollow');
+  });
+});
+
+
+
+

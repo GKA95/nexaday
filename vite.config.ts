@@ -20,6 +20,10 @@ export default defineConfig(() => {
           'apple-touch-icon.png',
           'logo-horizontal.png',
           'og-image.png',
+          'robots.txt',
+          'sitemap.xml',
+          'llms.txt',
+          'llms-full.txt',
         ],
         manifest: {
           id: '/',
@@ -115,8 +119,28 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/robots\.txt$/,
+            /^\/sitemap\.xml$/,
+            /^\/llms(-full)?\.txt$/,
+          ],
+          clientsClaim: true,
+          skipWaiting: true,
+          cleanupOutdatedCaches: true,
           runtimeCaching: [
+            {
+              urlPattern: /^\/api\/public\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'nexaday-public-api',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 12,
+                },
+                cacheableResponse: {statuses: [0, 200]},
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

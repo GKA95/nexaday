@@ -235,8 +235,8 @@ export const AuthPage: React.FC = () => {
         setError('Please enter your full name (at least 2 characters).');
         return;
       }
-      if (password.length < 6 || password.length > 8) {
-        setError('Password must be 6 to 8 characters maximum.');
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters.');
         return;
       }
       if (password !== confirmPassword) {
@@ -244,8 +244,8 @@ export const AuthPage: React.FC = () => {
         return;
       }
     } else {
-      if (!password || password.length > 8) {
-        setError('Please enter your password (maximum 8 characters).');
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters.');
         return;
       }
     }
@@ -323,7 +323,7 @@ export const AuthPage: React.FC = () => {
           <p className="text-sm text-slate-600 dark:text-slate-400">
             {mode === 'login'
               ? 'Enter your email and password below to sign in to your workspace.'
-              : 'Fresh account registration requires full name, email, password (max 8 characters), and confirmation.'}
+              : 'Fresh account registration requires full name, email, password (minimum 8 characters), and confirmation.'}
           </p>
         </div>
 
@@ -382,8 +382,8 @@ export const AuthPage: React.FC = () => {
                 </label>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {mode === 'trial'
-                    ? `6–8 chars max (${password.length}/8)`
-                    : 'Max 8 characters'}
+                    ? `Min 8 characters (${password.length})`
+                    : 'Minimum 8 characters'}
                 </span>
               </div>
               <div className="relative">
@@ -391,12 +391,12 @@ export const AuthPage: React.FC = () => {
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={mode === 'trial' ? 6 : 1}
-                  maxLength={8}
+                  minLength={8}
+                  maxLength={128}
                   autoComplete={mode === 'trial' ? 'new-password' : 'current-password'}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value.slice(0, 8))}
-                  placeholder={mode === 'trial' ? '6 to 8 characters max' : 'Enter password (max 8 chars)'}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter password (min 8 characters)"
                   className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3.5 pr-11 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
                 />
                 <button
@@ -428,12 +428,12 @@ export const AuthPage: React.FC = () => {
                     id="auth-confirm-password"
                     type={showConfirmPassword ? 'text' : 'password'}
                     required
-                    minLength={6}
-                    maxLength={8}
+                    minLength={8}
+                    maxLength={128}
                     autoComplete="new-password"
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value.slice(0, 8))}
-                    placeholder="Re-enter password (max 8 chars)"
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password (min 8 chars)"
                     className={`w-full min-h-[42px] rounded-xl border bg-white dark:bg-slate-900 pl-3.5 pr-11 text-sm text-[#101828] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${
                       passwordsMismatch
                         ? 'border-red-400 dark:border-red-700'
@@ -524,7 +524,7 @@ export const AuthPage: React.FC = () => {
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-center space-y-2">
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {mode === 'login'
-                ? 'New to NexaDay? Create a fresh account with password confirmation (8 chars max).'
+                ? 'New to NexaDay? Create a fresh account with password confirmation (min 8 chars).'
                 : 'Already registered with an email and password?'}
             </p>
             <button

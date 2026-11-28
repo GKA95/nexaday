@@ -40,7 +40,7 @@ const taskSchema = z.object({
   startDate: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
   scheduledTime: z.string().nullable().optional(),
-  estimatedMinutes: z.number().int().min(1).max(1440).optional().default(30),
+  estimatedMinutes: z.number().int().min(0).max(1440).optional().default(0),
   actualMinutes: z.number().int().min(0).max(14400).optional().default(0),
   subtasks: z
     .array(z.object({id: z.string(), title: z.string(), completed: z.boolean()}))
@@ -1118,6 +1118,7 @@ productivityRouter.delete('/journal/:id', (req: AuthedRequest, res) => {
 const eventSchema = z.object({
   title: z.string().min(1).max(200),
   description: z.string().max(3000).optional().default(''),
+  location: z.string().max(300).optional().default(''),
   startAt: z.string(),
   endAt: z.string(),
   allDay: z.boolean().optional().default(false),
@@ -1147,15 +1148,16 @@ productivityRouter.post('/calendar', (req: AuthedRequest, res) => {
   const now = new Date().toISOString();
   db.prepare(`
     INSERT INTO calendar_events (
-      id, user_id, title, description, start_at, end_at, all_day, category,
+      id, user_id, title, description, location, start_at, end_at, all_day, category,
       recurrence_rule, linked_task_id, linked_project_id, linked_idea_id,
       revision, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
   `).run(
     id,
     req.user!.id,
     d.title.trim(),
     d.description,
+    d.location.trim(),
     d.startAt,
     d.endAt,
     d.allDay ? 1 : 0,
@@ -1172,6 +1174,47 @@ productivityRouter.post('/calendar', (req: AuthedRequest, res) => {
     unknown
   >;
   res.status(201).json({event: mapEventRow(created)});
+});
+
+productivityRouter.patch('/calendar/:id', (req: AuthedRequest, res) => {
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT * FROM calendar_events WHERE id = ? AND user_id = ? AND deleted_at IS NULL')
+    .get(req.params.id, req.user!.id) as Record<string, unknown> | undefined;
+  if (!existing) return res.status(404).json({error: 'NOT_FOUND'});
+  const current = mapEventRow(existing);
+  const parsed = eventSchema.partial().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+  const u = parsed.data;
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    UPDATE calendar_events SET
+      title = ?, description = ?, location = ?, start_at = ?, end_at = ?, all_day = ?, category = ?,
+      recurrence_rule = ?, linked_task_id = ?, linked_project_id = ?, linked_idea_id = ?,
+      revision = revision + 1, updated_at = ?
+    WHERE id = ? AND user_id = ?
+  `).run(
+    u.title !== undefined ? u.title.trim() : current.title,
+    u.description ?? current.description,
+    u.location !== undefined ? u.location.trim() : current.location,
+    u.startAt ?? current.startAt,
+    u.endAt ?? current.endAt,
+    u.allDay !== undefined ? (u.allDay ? 1 : 0) : current.allDay ? 1 : 0,
+    u.category ?? current.category,
+    u.recurrenceRule !== undefined ? u.recurrenceRule : current.recurrenceRule,
+    u.linkedTaskId !== undefined ? u.linkedTaskId : current.linkedTaskId,
+    u.linkedProjectId !== undefined ? u.linkedProjectId : current.linkedProjectId,
+    u.linkedIdeaId !== undefined ? u.linkedIdeaId : current.linkedIdeaId,
+    now,
+    req.params.id,
+    req.user!.id
+  );
+  const updated = db.prepare('SELECT * FROM calendar_events WHERE id = ?').get(req.params.id) as Record<
+    string,
+    unknown
+  >;
+  res.json({event: mapEventRow(updated)});
 });
 
 productivityRouter.delete('/calendar/:id', (req: AuthedRequest, res) => {
@@ -1209,6 +1252,9 @@ productivityRouter.get('/calendar/export.ics', (req: AuthedRequest, res) => {
     lines.push(`DTSTART:${fmtIcs(String(e.start_at))}`);
     lines.push(`DTEND:${fmtIcs(String(e.end_at))}`);
     lines.push(`SUMMARY:${String(e.title).replace(/\n/g, ' ')}`);
+    if (e.location) {
+      lines.push(`LOCATION:${String(e.location).replace(/\n/g, ' ')}`);
+    }
     lines.push('END:VEVENT');
   }
   for (const t of tasks) {
@@ -1431,7 +1477,10 @@ function mapTaskRow(r: Record<string, unknown>) {
     startDate: r.start_date ? String(r.start_date) : null,
     dueDate: r.due_date ? String(r.due_date) : null,
     scheduledTime: r.scheduled_time ? String(r.scheduled_time) : null,
-    estimatedMinutes: Number(r.estimated_minutes || 30),
+    estimatedMinutes:
+      r.estimated_minutes !== null && r.estimated_minutes !== undefined
+        ? Number(r.estimated_minutes)
+        : 30,
     actualMinutes: Number(r.actual_minutes || 0),
     subtasks: JSON.parse(String(r.subtasks_json || '[]')),
     dependencies: JSON.parse(String(r.dependencies_json || '[]')),
@@ -1599,6 +1648,7 @@ function mapEventRow(r: Record<string, unknown>) {
     userId: String(r.user_id),
     title: String(r.title),
     description: String(r.description || ''),
+    location: String(r.location || ''),
     startAt: String(r.start_at),
     endAt: String(r.end_at),
     allDay: Number(r.all_day) === 1,

@@ -21,8 +21,18 @@
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
     overflow-x: clip;
     max-width: 100%;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
   }
 
   #root {
@@ -40,6 +50,12 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  .harmonic-bar {
+    transform-origin: center;
+    will-change: transform;
+    transition: transform 75ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   .pb-safe {

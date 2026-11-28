@@ -448,7 +448,7 @@ async function startServer() {
     }
   });
 
-  // 2. Fresh Account Registration -> 7-day trial starts automatically (requires password, max 8 chars)
+  // 2. Fresh Account Registration -> 7-day trial starts automatically (requires password, min 8 chars)
   app.post('/api/auth/register-trial', rateLimit(15, 60_000), async (req, res) => {
     const schema = z
       .object({
@@ -460,9 +460,9 @@ async function startServer() {
           .max(80),
         password: z
           .string()
-          .min(6, 'Password must be between 6 and 8 characters.')
-          .max(8, 'Password cannot exceed 8 characters.'),
-        confirmPassword: z.string().min(1, 'Please confirm your password.').max(8),
+          .min(8, 'Password must be at least 8 characters.')
+          .max(128, 'Password cannot exceed 128 characters.'),
+        confirmPassword: z.string().min(8, 'Please confirm your password.').max(128),
       })
       .refine((data) => data.password === data.confirmPassword, {
         message: 'Passwords do not match.',
@@ -510,7 +510,10 @@ async function startServer() {
   app.post('/api/auth/login', rateLimit(15, 60_000), async (req, res) => {
     const schema = z.object({
       email: z.string().email('Please enter a valid email address.').max(160),
-      password: z.string().min(1, 'Password is required.').max(8, 'Password cannot exceed 8 characters.'),
+      password: z
+        .string()
+        .min(8, 'Password must be at least 8 characters.')
+        .max(128, 'Password cannot exceed 128 characters.'),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {

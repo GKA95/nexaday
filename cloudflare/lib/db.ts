@@ -352,6 +352,7 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
     start_at TEXT NOT NULL,
     end_at TEXT NOT NULL,
     all_day INTEGER NOT NULL DEFAULT 0,
@@ -484,6 +485,11 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
     await db.prepare('SELECT password_hash FROM users LIMIT 1').first();
   } catch {
     await db.prepare('ALTER TABLE users ADD COLUMN password_hash TEXT').run();
+  }
+  try {
+    await db.prepare('SELECT location FROM calendar_events LIMIT 1').first();
+  } catch {
+    await db.prepare("ALTER TABLE calendar_events ADD COLUMN location TEXT NOT NULL DEFAULT ''").run();
   }
 }
 

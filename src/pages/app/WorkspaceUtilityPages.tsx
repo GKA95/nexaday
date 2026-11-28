@@ -13,9 +13,11 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import {AlarmPreferencesBar} from '../../components/AlarmManager';
 import {AppShell} from '../../components/AppShell';
 import {PublicLayout} from '../../components/PublicLayout';
 import {PWAInstallButton} from '../../components/PWAInstallButton';
+import {TimePicker12h} from '../../components/TimePicker12h';
 import {apiFetch} from '../../lib/api';
 import {useAppStore} from '../../store/useAppStore';
 
@@ -164,9 +166,11 @@ export const NotificationsPage: React.FC = () => {
           <span>Notifications Center</span>
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Trial milestones, billing confirmations, and workspace reminders.
+          Trial milestones, billing confirmations, and workspace alarms & reminders.
         </p>
       </div>
+
+      <AlarmPreferencesBar />
 
       {loading ? (
         <div className="text-sm text-slate-400">Loading notifications...</div>
@@ -712,24 +716,14 @@ export const SettingsPage: React.FC = () => {
               className="mt-1 w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-sm font-normal"
             />
           </label>
-          <label className="text-xs font-semibold">
-            Working Hours Start
-            <input
-              type="time"
-              value={workingStart}
-              onChange={(e) => setWorkingStart(e.target.value)}
-              className="mt-1 w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-sm font-normal"
-            />
-          </label>
-          <label className="text-xs font-semibold">
-            Working Hours End
-            <input
-              type="time"
-              value={workingEnd}
-              onChange={(e) => setWorkingEnd(e.target.value)}
-              className="mt-1 w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-sm font-normal"
-            />
-          </label>
+          <div className="text-xs font-semibold">
+            <span className="block mb-1.5">Working Hours Start (AM/PM)</span>
+            <TimePicker12h value={workingStart} onChange={setWorkingStart} />
+          </div>
+          <div className="text-xs font-semibold">
+            <span className="block mb-1.5">Working Hours End (AM/PM)</span>
+            <TimePicker12h value={workingEnd} onChange={setWorkingEnd} />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">

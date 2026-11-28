@@ -635,9 +635,9 @@ export default {
               .max(80),
             password: z
               .string()
-              .min(6, 'Password must be between 6 and 8 characters.')
-              .max(8, 'Password cannot exceed 8 characters.'),
-            confirmPassword: z.string().min(1, 'Please confirm your password.').max(8),
+              .min(8, 'Password must be at least 8 characters.')
+              .max(128, 'Password cannot exceed 128 characters.'),
+            confirmPassword: z.string().min(8, 'Please confirm your password.').max(128),
           })
           .refine((data) => data.password === data.confirmPassword, {
             message: 'Passwords do not match.',
@@ -702,8 +702,8 @@ export default {
           email: z.string().email('Please enter a valid email address.').max(160),
           password: z
             .string()
-            .min(1, 'Password is required.')
-            .max(8, 'Password cannot exceed 8 characters.'),
+            .min(8, 'Password must be at least 8 characters.')
+            .max(128, 'Password cannot exceed 128 characters.'),
         });
         const body = await readJsonBody(request);
         const parsed = schema.safeParse(body);

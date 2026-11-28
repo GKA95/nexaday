@@ -11,20 +11,106 @@ interface PricingPlanPayload extends PlanDefinition {
   annualGhs: number | null;
 }
 
+const DEFAULT_PLANS: PricingPlanPayload[] = [
+  {
+    id: 'plan_trial_v1',
+    code: 'trial',
+    name: '7-Day Free Trial',
+    version: 1,
+    usdMonthlyCents: 0,
+    usdAnnualCents: 0,
+    projectLimit: 5,
+    goalLimit: 5,
+    habitLimit: 10,
+    storageLimitMb: 10,
+    aiCreditsAllocation: 10,
+    trialDurationHours: 168,
+    features: [
+      'Unlimited text tasks & spontaneous ideas',
+      'Notes & private daily journal',
+      '5 active projects · 5 active goals · 10 active habits',
+      'Smart daily planner, calendar & focus timer',
+      'Offline workspace & cloud sync',
+      '10 total AI credits (generic assistance)',
+      '10 MB cloud account storage',
+    ],
+    isActive: true,
+    monthlyGhs: 0,
+    annualGhs: 0,
+  },
+  {
+    id: 'plan_plus_v1',
+    code: 'plus',
+    name: 'NexaDay Plus',
+    version: 1,
+    usdMonthlyCents: 500,
+    usdAnnualCents: 5000,
+    projectLimit: 25,
+    goalLimit: 20,
+    habitLimit: 30,
+    storageLimitMb: 50,
+    aiCreditsAllocation: 100,
+    trialDurationHours: 0,
+    features: [
+      'Unlimited text tasks, ideas, notes & journal entries',
+      '25 active projects · 20 active goals · 30 active habits',
+      'Full daily planner, calendar & Google Calendar sync',
+      'Advanced productivity analytics & dashboard layouts',
+      'Offline sync & automatic cloud backup',
+      '100 monthly AI credits (daily planning, task & idea frameworks)',
+      '50 MB cloud account storage · Standard support',
+    ],
+    isActive: true,
+    monthlyGhs: null,
+    annualGhs: null,
+  },
+  {
+    id: 'plan_pro_v1',
+    code: 'pro',
+    name: 'NexaDay Pro',
+    version: 1,
+    usdMonthlyCents: 1000,
+    usdAnnualCents: 10000,
+    projectLimit: 100,
+    goalLimit: 100,
+    habitLimit: 100,
+    storageLimitMb: 100,
+    aiCreditsAllocation: 300,
+    trialDurationHours: 0,
+    features: [
+      'All NexaDay Plus features included',
+      '100 active projects · 100 active goals · 100 active habits',
+      '300 monthly AI credits for advanced frameworks & roadmaps',
+      'Advanced research, business validation & productivity coaching templates',
+      'Comprehensive productivity reports & priority templates',
+      '100 MB cloud account storage · Priority customer support',
+    ],
+    isActive: true,
+    monthlyGhs: null,
+    annualGhs: null,
+  },
+];
+
 export const PricingPage: React.FC = () => {
   const [annual, setAnnual] = useState(false);
-  const [plans, setPlans] = useState<PricingPlanPayload[]>([]);
+  const [plans, setPlans] = useState<PricingPlanPayload[]>(DEFAULT_PLANS);
   const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
+  const [rateNotice, setRateNotice] = useState<string | null>(null);
 
   useEffect(() => {
     apiFetch<{plans: PricingPlanPayload[]; exchangeRate: ExchangeRateInfo | null}>(
       '/api/public/pricing'
     )
       .then((d) => {
-        setPlans(d.plans);
+        if (Array.isArray(d.plans) && d.plans.length > 0) {
+          setPlans(d.plans);
+        }
         setRate(d.exchangeRate);
+        setRateNotice(null);
       })
-      .catch(() => {});
+      .catch(() => {
+        setRateNotice('Live GHS exchange rate unavailable right now — showing USD base pricing.');
+      });
   }, []);
 
   return (
@@ -66,11 +152,13 @@ export const PricingPage: React.FC = () => {
             </button>
           </div>
 
-          {rate && (
+          {rate ? (
             <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               Live Reference Rate: USD 1 = GHS {rate.rate.toFixed(4)} ({rate.provider})
             </div>
-          )}
+          ) : rateNotice ? (
+            <div className="text-xs text-amber-600 dark:text-amber-400">{rateNotice}</div>
+          ) : null}
         </div>
 
         <StaggerGroup className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -83,13 +171,34 @@ export const PricingPage: React.FC = () => {
                   : plan.usdMonthlyCents / 100;
             const ghs =
               plan.code === 'trial' ? 0 : annual ? plan.annualGhs : plan.monthlyGhs;
+            const popular = plan.code === 'plus';
             return (
               <StaggerItem key={plan.id}>
-                <InteractiveCard className="h-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 flex flex-col justify-between">
+                <InteractiveCard
+                  className={`h-full rounded-2xl border bg-white dark:bg-[#101828] p-6 flex flex-col justify-between ${
+                    popular
+                      ? 'border-[#2563EB] ring-1 ring-[#2563EB]/40'
+                      : 'border-slate-200 dark:border-slate-800'
+                  }`}
+                >
                   <div>
-                    <h2 className="text-xl font-bold text-[#101828] dark:text-white">{plan.name}</h2>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-xl font-bold text-[#101828] dark:text-white">
+                        {plan.name}
+                      </h2>
+                      {popular && (
+                        <span className="text-[11px] font-semibold text-[#2563EB] dark:text-blue-400">
+                          Most Popular
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-4">
-                      <div className="text-3xl font-extrabold tabular-nums">USD {usd}</div>
+                      <div className="text-3xl font-extrabold tabular-nums">
+                        USD {usd}
+                        <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
+                          {plan.code === 'trial' ? ' / 7 days' : annual ? ' / year' : ' / month'}
+                        </span>
+                      </div>
                       {ghs !== null && ghs > 0 && (
                         <div className="text-sm text-slate-500 dark:text-slate-400 tabular-nums mt-1">
                           Estimated Ghana Checkout: GHS {ghs.toFixed(2)}

@@ -2,6 +2,7 @@ import React, {Suspense, lazy, useEffect} from 'react';
 import {MotionConfig} from 'motion/react';
 import {BrowserRouter, Navigate, Route, Routes} from 'react-router-dom';
 import {AppShell} from './components/AppShell';
+import {SeoHead} from './components/SeoHead';
 import {registerServiceWorker} from './lib/pwa';
 import {useAppStore} from './store/useAppStore';
 
@@ -104,13 +105,39 @@ const DiagnosticsPage = lazy(() =>
 );
 
 const RouteFallback = () => (
-  <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B1220] text-sm text-slate-500">
-    Loading NexaDay...
+  <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#F8FAFC] dark:bg-[#0B1220] px-4">
+    <div className="w-8 h-8 rounded-xl border-2 border-[#2563EB] border-t-transparent animate-spin" />
+    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+      Opening workspace...
+    </span>
   </div>
 );
 
+function prefetchCoreWorkspaceRoutes() {
+  const preload = () => {
+    void import('./pages/app/DashboardPage');
+    void import('./pages/app/TasksPage');
+    void import('./pages/app/IdeasPage');
+    void import('./pages/app/PlannerCalendarPages');
+    void import('./pages/app/ProjectsGoalsHabitsPages');
+    void import('./pages/app/FocusNotesPages');
+  };
+  if (typeof window === 'undefined') return;
+  const idleFn = (
+    window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: {timeout: number}) => void;
+    }
+  ).requestIdleCallback;
+  if (typeof idleFn === 'function') {
+    idleFn(preload, {timeout: 1800});
+  } else {
+    window.setTimeout(preload, 900);
+  }
+}
+
 export default function App() {
   const bootstrapAuth = useAppStore((s) => s.bootstrapAuth);
+  const authenticated = useAppStore((s) => s.authenticated);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
 
@@ -118,6 +145,12 @@ export default function App() {
     registerServiceWorker();
     bootstrapAuth();
   }, [bootstrapAuth]);
+
+  useEffect(() => {
+    if (authenticated) {
+      prefetchCoreWorkspaceRoutes();
+    }
+  }, [authenticated]);
 
   useEffect(() => {
     if (theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
@@ -132,6 +165,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
+        <SeoHead />
         <Suspense fallback={<RouteFallback />}>
           <Routes>
           {/* Public Marketing & Legal Routes */}

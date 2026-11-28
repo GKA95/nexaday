@@ -5,10 +5,10 @@ import {
   refundAiCreditReservation,
   reserveAiCredits,
 } from './entitlements.ts';
-import {generateId} from './security.ts';
+import {cleanSecretValue, generateId} from './security.ts';
 
 function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = cleanSecretValue(process.env.GEMINI_API_KEY);
   if (!apiKey) return null;
   return new GoogleGenAI({
     apiKey,
@@ -147,7 +147,7 @@ function passesUnpaidPrivacyGuard(topic: string): {ok: boolean; reason?: string}
   const blockedPatterns = [
     /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i, // emails
     /\b(?:\+?\d{1,3}[\s-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/, // phone numbers
-    /\b(password|cvv|pin|secret_key|bank account|mobile money pin|ghana card|ssn)\b/i,
+    /\b(password|cvv|bank pin|atm pin|pin code|secret_key|bank account|mobile money pin|ghana card|ssn)\b/i,
   ];
   for (const rx of blockedPatterns) {
     if (rx.test(topic)) {
@@ -264,7 +264,20 @@ export async function executeControlledGeminiOperation(params: {
     ? configuredModel
     : 'gemini-4-hydrogen';
 
-  const systemInstruction = `You are NexaDay AI operating in privacy-preserving generic planning mode.
+  const systemInstruction =
+    params.operationType === 'idea_development'
+      ? `You are NexaDay AI helping the user elaborate and structure a raw idea into an actionable blueprint.
+Provide:
+- suggestedTitle: crisp concise title
+- summary: comprehensive, practical elaboration of the idea
+- problemIdentified: clear statement of the problem being solved
+- proposedSolution: concrete solution & value proposition
+- targetAudience: primary users or beneficiaries
+- challenges: key risks, constraints, or challenges to plan for
+- actionSteps: 4-7 concrete sequential implementation steps
+- validationQuestions: 3-5 realistic validation questions
+Never fabricate citations or guaranteed revenue figures. Keep it realistic and actionable.`
+      : `You are NexaDay AI operating in privacy-preserving generic planning mode.
 Provide clear, structured, realistic productivity, study, research methodology, or business validation frameworks for the generic topic supplied.
 Never fabricate academic citations, DOIs, competitor metrics, or guaranteed revenue figures. Distinguish assumptions clearly.
 Keep responses concise and actionable.`;
@@ -272,14 +285,19 @@ Keep responses concise and actionable.`;
   try {
     const response = await ai.models.generateContent({
       model,
-      contents: `Operation: ${params.operationType}\nGeneric Topic: ${params.genericTopic.slice(0, 1200)}`,
+      contents: `Operation: ${params.operationType}\nGeneric Topic: ${params.genericTopic.slice(0, 1500)}`,
       config: {
         systemInstruction,
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,
           properties: {
+            suggestedTitle: {type: Type.STRING},
             summary: {type: Type.STRING},
+            problemIdentified: {type: Type.STRING},
+            proposedSolution: {type: Type.STRING},
+            targetAudience: {type: Type.STRING},
+            challenges: {type: Type.STRING},
             actionSteps: {
               type: Type.ARRAY,
               items: {
@@ -301,9 +319,18 @@ Keep responses concise and actionable.`;
       },
     });
 
-    const rawText = response.text ?? '{}';
+    const rawText = (response.text ?? '{}')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
     let parsed: {
+      suggestedTitle?: string;
       summary?: string;
+      problemIdentified?: string;
+      proposedSolution?: string;
+      targetAudience?: string;
+      challenges?: string;
       actionSteps?: Array<{title: string; estimatedMinutes?: number; priority?: string}>;
       validationQuestions?: string[];
       disclaimer?: string;
@@ -329,7 +356,12 @@ Keep responses concise and actionable.`;
       creditsConsumed: cost,
       remainingCredits: reservation.balance,
       result: {
+        suggestedTitle: parsed.suggestedTitle || '',
         summary: parsed.summary || 'Framework generated.',
+        problemIdentified: parsed.problemIdentified || '',
+        proposedSolution: parsed.proposedSolution || '',
+        targetAudience: parsed.targetAudience || '',
+        challenges: parsed.challenges || '',
         actionSteps: Array.isArray(parsed.actionSteps) ? parsed.actionSteps.slice(0, 10) : [],
         validationQuestions: Array.isArray(parsed.validationQuestions)
           ? parsed.validationQuestions.slice(0, 8)

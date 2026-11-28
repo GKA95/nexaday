@@ -33,10 +33,10 @@ export function RevealSection({
 }) {
   return (
     <motion.div
-      initial={{opacity: 0, y: 16}}
+      initial={{opacity: 0, y: 12}}
       whileInView={{opacity: 1, y: 0}}
-      viewport={{once: true, amount: 0.1}}
-      transition={{duration: 0.32, delay, ease: NEXA_EASE}}
+      viewport={{once: true, amount: 'some'}}
+      transition={{duration: 0.28, delay, ease: NEXA_EASE}}
       className={className}
     >
       {children}
@@ -56,8 +56,7 @@ export function StaggerGroup({
   return (
     <motion.div
       initial="hidden"
-      whileInView="visible"
-      viewport={{once: true, amount: 0.08}}
+      animate="visible"
       variants={{
         hidden: {},
         visible: {
@@ -82,14 +81,9 @@ export function StaggerItem({
 }) {
   return (
     <motion.div
-      variants={{
-        hidden: {opacity: 0, y: 12},
-        visible: {
-          opacity: 1,
-          y: 0,
-          transition: {duration: 0.26, ease: NEXA_EASE},
-        },
-      }}
+      initial={{opacity: 0, y: 10}}
+      animate={{opacity: 1, y: 0}}
+      transition={{duration: 0.24, ease: NEXA_EASE}}
       className={className}
     >
       {children}

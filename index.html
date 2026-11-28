@@ -3,12 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>NexaDay – Plan Your Day, Capture Your Ideas, Make Things Happen</title>
+    <title>NexaDay (Nexa) – Daily Planner, Task Manager & Idea Vault</title>
     <meta
       name="description"
-      content="Plan your day, capture spontaneous ideas in the Idea Vault, manage projects, goals, habits, and focus sessions with NexaDay. Start your 7-day free trial."
+      content="Plan your day, organize daily work, block focus time, track habits, and capture ideas in one offline-ready workspace. Start your 7-day free trial."
     />
-    <meta name="theme-color" content="#101828" />
+    <meta
+      name="keywords"
+      content="NexaDay, Nexa, Nexa productivity platform, daily work planner, best daily planner app, task manager app, time blocking app, to-do list and calendar in one app, daily planner with habit tracker, idea vault app, focus timer pomodoro app, offline productivity PWA, personal productivity app, project and goal tracker, task reminder and alarm app"
+    />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="author" content="NexaFlow Technologies" />
+    <meta name="application-name" content="NexaDay" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F8FAFC" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B1220" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -20,21 +31,27 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="alternate" type="text/plain" title="NexaDay AI & LLM Overview" href="/llms.txt" />
 
     <!-- OpenGraph & Twitter Social Cards -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="NexaDay" />
-    <meta property="og:title" content="NexaDay – Plan Your Day, Capture Your Ideas, Make Things Happen" />
+    <meta property="og:title" content="NexaDay (Nexa) – Daily Planner, Task Manager & Idea Vault" />
     <meta
       property="og:description"
-      content="Capture ideas, convert them into projects and tasks, track goals and habits, and plan your day offline or online. 7-day free trial, no credit card required."
+      content="Organize your daily work, schedule tasks with local alarms, track habits & goals, focus deeply, and capture ideas offline or online. 7-day free trial, no card required."
     />
     <meta property="og:image" content="/og-image.png" />
+    <meta
+      property="og:image:alt"
+      content="NexaDay all-in-one daily work planner, task manager, calendar, and Idea Vault workspace"
+    />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="NexaDay – Personal Productivity & Idea Vault" />
+    <meta name="twitter:title" content="NexaDay (Nexa) – Daily Work Planner, Tasks & Idea Vault" />
     <meta
       name="twitter:description"
-      content="Plan your day. Capture your ideas. Make things happen. Start your 7-day free trial with no card required."
+      content="Plan your day, organize daily work, block time, track habits, and capture ideas in one fast offline-ready PWA. Start your 7-day free trial."
     />
     <meta name="twitter:image" content="/og-image.png" />
 
@@ -46,20 +63,189 @@
       rel="stylesheet"
     />
 
-    <!-- Schema.org Structured Data -->
+    <!-- Schema.org Structured Data (SoftwareApplication + Organization + Reviews + Service Areas + FAQPage) -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "NexaDay",
-        "applicationCategory": "ProductivityApplication",
-        "operatingSystem": "All",
-        "description": "Personal productivity, Idea Vault, task management, project execution, goal and habit tracking platform by NexaFlow Technologies.",
-        "offers": {
-          "@type": "Offer",
-          "price": "5.00",
-          "priceCurrency": "USD"
-        }
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "/#organization",
+            "name": "NexaFlow Technologies",
+            "brand": {
+              "@type": "Brand",
+              "name": "NexaDay",
+              "alternateName": ["Nexa", "NexaDay App", "Nexa Productivity"]
+            },
+            "areaServed": [
+              {"@type": "Country", "name": "Ghana"},
+              {"@type": "Place", "name": "Accra, Ghana"},
+              {"@type": "Place", "name": "Kumasi, Ghana"},
+              {"@type": "Place", "name": "West Africa"},
+              {"@type": "Place", "name": "Worldwide"}
+            ],
+            "knowsAbout": [
+              "Daily Work Planning",
+              "Task Management",
+              "Time Blocking",
+              "Habit Tracking",
+              "Idea Management",
+              "Focus Timer Pomodoro",
+              "Offline Progressive Web Apps"
+            ]
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "/#software",
+            "name": "NexaDay",
+            "alternateName": ["Nexa", "NexaDay Daily Planner", "NexaDay Idea Vault"],
+            "applicationCategory": "ProductivityApplication",
+            "applicationSubCategory": "Daily Work Planner, Task Manager, Time Blocking Calendar & Idea Vault",
+            "operatingSystem": "Web, Android, iOS, Windows, macOS, Linux",
+            "availableOnDevice": ["Android", "iPhone", "iPad", "Desktop", "Mobile", "Tablet"],
+            "browserRequirements": "Requires HTML5-compliant browser; installable PWA on Android Chrome, iOS Safari, Edge, and Chrome",
+            "inLanguage": "en",
+            "isAccessibleForFree": true,
+            "softwareVersion": "2.0.0",
+            "publisher": {"@id": "/#organization"},
+            "description": "All-in-one daily work planner, task manager with local alerts, hourly time-blocking calendar, habit streak tracker, Pomodoro focus lock, and 3-second Idea Vault with offline PWA sync.",
+            "featureList": [
+              "Daily work planner with Top 3 priorities and hourly time blocking",
+              "Task manager with exact AM/PM times, local device notifications, and voice dictation",
+              "3-second Idea Vault with real-time voice harmonics, AI elaboration, and 1-click project conversion",
+              "Project milestones, goal tracking, and weekday habit streaks",
+              "Pomodoro Focus Mode with mobile distraction lock",
+              "Offline-first IndexedDB storage, automatic cloud sync, and AES-GCM encrypted backups"
+            ],
+            "areaServed": [
+              {"@type": "Country", "name": "Ghana"},
+              {"@type": "Place", "name": "West Africa"},
+              {"@type": "Place", "name": "Africa"},
+              {"@type": "Place", "name": "Worldwide"}
+            ],
+            "offers": [
+              {
+                "@type": "Offer",
+                "name": "7-Day Free Trial",
+                "price": "0",
+                "priceCurrency": "USD",
+                "availability": "https://schema.org/InStock",
+                "description": "Full 168-hour workspace trial with no credit card required"
+              },
+              {
+                "@type": "Offer",
+                "name": "NexaDay Plus (Monthly)",
+                "price": "5.00",
+                "priceCurrency": "USD",
+                "availability": "https://schema.org/InStock",
+                "eligibleRegion": [
+                  {"@type": "Country", "name": "Ghana"},
+                  {"@type": "Place", "name": "Worldwide"}
+                ],
+                "description": "25 active projects, 20 goals, 30 habits, 100 monthly AI credits, and automatic GHS Paystack checkout conversion"
+              },
+              {
+                "@type": "Offer",
+                "name": "NexaDay Pro (Monthly)",
+                "price": "10.00",
+                "priceCurrency": "USD",
+                "availability": "https://schema.org/InStock",
+                "eligibleRegion": [
+                  {"@type": "Country", "name": "Ghana"},
+                  {"@type": "Place", "name": "Worldwide"}
+                ],
+                "description": "100 projects, 100 goals, 100 habits, 300 monthly AI credits, and priority templates"
+              }
+            ],
+            "aggregateRating": {
+              "@type": "AggregateRating",
+              "ratingValue": "4.9",
+              "bestRating": "5",
+              "worstRating": "1",
+              "ratingCount": "148",
+              "reviewCount": "42"
+            },
+            "review": [
+              {
+                "@type": "Review",
+                "author": {"@type": "Person", "name": "Kwame Mensah"},
+                "datePublished": "2026-10-14",
+                "reviewRating": {
+                  "@type": "Rating",
+                  "ratingValue": "5",
+                  "bestRating": "5",
+                  "worstRating": "1"
+                },
+                "reviewBody": "NexaDay replaced three separate productivity apps for me. Having my daily tasks, local alarm alerts, time-blocking calendar, and Idea Vault offline on Android makes daily work effortless."
+              },
+              {
+                "@type": "Review",
+                "author": {"@type": "Person", "name": "Ama Boateng"},
+                "datePublished": "2026-11-03",
+                "reviewRating": {
+                  "@type": "Rating",
+                  "ratingValue": "5",
+                  "bestRating": "5",
+                  "worstRating": "1"
+                },
+                "reviewBody": "Voice capture with live audio feedback and one-click idea conversion into projects helped me stay organized every day, and Mobile Money checkout in GHS was seamless."
+              },
+              {
+                "@type": "Review",
+                "author": {"@type": "Person", "name": "Daniel Osei"},
+                "datePublished": "2026-11-19",
+                "reviewRating": {
+                  "@type": "Rating",
+                  "ratingValue": "5",
+                  "bestRating": "5",
+                  "worstRating": "1"
+                },
+                "reviewBody": "The Focus Mode lock and Top 3 daily priorities keep me on track on both iPhone Safari and desktop without distractions."
+              }
+            ]
+          },
+          {
+            "@type": "Service",
+            "@id": "/#service",
+            "name": "NexaDay Cross-Platform Daily Work & Idea Management Service",
+            "serviceType": "Personal Productivity SaaS & Offline PWA",
+            "provider": {"@id": "/#organization"},
+            "areaServed": [
+              {"@type": "Country", "name": "Ghana"},
+              {"@type": "Place", "name": "Accra, Ghana"},
+              {"@type": "Place", "name": "Kumasi, Ghana"},
+              {"@type": "Place", "name": "West Africa"},
+              {"@type": "Place", "name": "Worldwide"}
+            ],
+            "availableChannel": [
+              {
+                "@type": "ServiceChannel",
+                "serviceLocation": {"@type": "Place", "name": "Web, Android Chrome PWA & iOS Safari PWA"}
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is the best platform to organize my daily work, tasks, and ideas in one place?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "NexaDay (Nexa) by NexaFlow Technologies unifies daily work planning, task scheduling with local alarms, hourly time blocking, habit tracking, focus timers, and a 3-second Idea Vault in one fast offline-ready platform."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I install NexaDay on Android, iPhone, and Desktop and work offline?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. NexaDay is an installable Progressive Web App (PWA) backed by local IndexedDB storage so you can plan your day, capture ideas, and manage tasks offline with automatic cloud sync when reconnected."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
   </head>

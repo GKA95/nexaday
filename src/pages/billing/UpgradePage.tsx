@@ -36,6 +36,51 @@ interface LockedQuotation {
   validityMinutes: number;
 }
 
+const FALLBACK_UPGRADE_PLANS: PlanDefinition[] = [
+  {
+    id: 'plan_plus_v1',
+    code: 'plus',
+    name: 'NexaDay Plus',
+    version: 1,
+    usdMonthlyCents: 500,
+    usdAnnualCents: 5000,
+    projectLimit: 25,
+    goalLimit: 20,
+    habitLimit: 30,
+    storageLimitMb: 50,
+    aiCreditsAllocation: 100,
+    trialDurationHours: 0,
+    features: [
+      'Unlimited text tasks, ideas, notes & journal entries',
+      '25 active projects · 20 active goals · 30 active habits',
+      'Full daily planner, calendar & Google Calendar sync',
+      '100 monthly AI credits · 50 MB cloud storage',
+    ],
+    isActive: true,
+  },
+  {
+    id: 'plan_pro_v1',
+    code: 'pro',
+    name: 'NexaDay Pro',
+    version: 1,
+    usdMonthlyCents: 1000,
+    usdAnnualCents: 10000,
+    projectLimit: 100,
+    goalLimit: 100,
+    habitLimit: 100,
+    storageLimitMb: 100,
+    aiCreditsAllocation: 300,
+    trialDurationHours: 0,
+    features: [
+      'All NexaDay Plus features included',
+      '100 active projects · 100 active goals · 100 active habits',
+      '300 monthly AI credits for advanced roadmaps & idea development',
+      '100 MB cloud storage · Priority support',
+    ],
+    isActive: true,
+  },
+];
+
 export const UpgradePage: React.FC = () => {
   const {
     authenticated,
@@ -51,7 +96,7 @@ export const UpgradePage: React.FC = () => {
   const navigate = useNavigate();
 
   const [annual, setAnnual] = useState(false);
-  const [plans, setPlans] = useState<PlanDefinition[]>([]);
+  const [plans, setPlans] = useState<PlanDefinition[]>(FALLBACK_UPGRADE_PLANS);
   const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
   const [paystackConfigured, setPaystackConfigured] = useState(false);
   const [couponCode, setCouponCode] = useState('');

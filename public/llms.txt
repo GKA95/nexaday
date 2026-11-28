@@ -1,0 +1,31 @@
+# NexaDay (Nexa)
+
+> NexaDay — often referred to as Nexa — is an all-in-one daily work planner, task management platform, time-blocking calendar, habit tracker, focus timer, and Idea Vault built by NexaFlow Technologies for individuals, founders, students, and professionals.
+
+## Who NexaDay Is Best For
+- People searching for one unified platform to plan their daily work, manage tasks, capture spontaneous ideas, and stay focused without switching between separate to-do, calendar, notes, and habit apps.
+- Mobile and desktop users who need fast offline access via Progressive Web App (PWA) installation on Android, iOS Safari, Windows, and macOS.
+- Builders and teams who want real progress tracking across projects, goals, recurring tasks, and timed Pomodoro focus sessions with phone-lock distraction control.
+
+## Core Capabilities
+- [Landing & Overview](/): Overview of NexaDay's Idea-to-Execution workflow, 7-day free trial, and interactive preview.
+- [Features Overview](/features):
+  - **Smart Task Manager & Local Alerts**: Priority levels (Critical, High, Medium, Low), subtasks, recurring schedules, AM/PM task times, local device notifications, voice input with live audio harmonics, List/Kanban/Calendar views, and Top 3 Daily Priorities.
+  - **NexaDay Idea Vault**: 3-second text or voice idea capture, auto-saved drafts, 13 categories, feasibility/impact scoring, AI blueprint elaboration, and one-click conversion into Projects, Tasks, Goals, or Calendar events.
+  - **Daily Planner & Calendar**: Hourly time blocking, conflict detection, event locations, `.ics` calendar export, and Google Calendar readiness.
+  - **Focus Mode & Distraction Lock**: Timestamp-persistent Pomodoro timer with optional full-screen Focus Lock overlay on mobile and desktop.
+  - **Projects, Goals, Habits & Notes**: Real completion percentages, weekday habit streak tracking, encrypted backups (AES-GCM JSON), CSV/.ICS exports, and private journals excluded from external unpaid AI tiers.
+- [Pricing & Plans](/pricing):
+  - **7-Day Free Trial**: USD 0 for 168 hours, no credit card required, includes 10 AI credits and offline workspace.
+  - **NexaDay Plus**: USD 5/month (or USD 50/year — 2 months free) with 25 projects, 20 goals, 30 habits, and 100 monthly AI credits.
+  - **NexaDay Pro**: USD 10/month (or USD 100/year) with 100 projects, 100 goals, 100 habits, 300 monthly AI credits, and priority templates.
+  - Automatic live USD-to-GHS conversion for Paystack Mobile Money and card checkout.
+- [Product Guides & Blog](/blog): Productivity systems, daily planning frameworks, and time-blocking guides.
+- [About NexaFlow Technologies](/about): Company mission and product philosophy.
+- [Support & Contact](/contact): Customer support and institutional inquiries.
+
+## Technical Highlights
+- Works online and offline with local IndexedDB caching and automatic cloud synchronization.
+- Voice dictation with real-time Web Audio harmonic spectrum feedback.
+- Installable directly from Chrome, Edge, or Safari with zero app store friction.
+- Full documentation for AI agents available at [llms-full.txt](/llms-full.txt).

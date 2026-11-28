@@ -366,6 +366,7 @@ CREATE TABLE IF NOT EXISTS calendar_events (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
   start_at TEXT NOT NULL,
   end_at TEXT NOT NULL,
   all_day INTEGER NOT NULL DEFAULT 0,

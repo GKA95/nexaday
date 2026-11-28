@@ -27,6 +27,7 @@ import {
 import {PublicLayout} from '../../components/PublicLayout';
 import {PWAInstallButton} from '../../components/PWAInstallButton';
 import {apiFetch} from '../../lib/api';
+import {PUBLIC_FAQ_ITEMS} from '../../lib/seoConfig';
 import {useAppStore} from '../../store/useAppStore';
 
 interface PricingPlanPayload extends PlanDefinition {
@@ -94,24 +95,7 @@ export const LandingPage: React.FC = () => {
     },
   ];
 
-  const faqs = [
-    {
-      q: 'Do I need a credit card or Mobile Money details to start the 7-day free trial?',
-      a: 'No. Your 7-day (168-hour) free trial starts automatically as soon as you register. You are never asked for card or Mobile Money details upfront, and you are never automatically charged when the trial ends.',
-    },
-    {
-      q: 'What happens when my 7-day free trial expires?',
-      a: 'Your productivity workspace locks automatically and redirects you to choose NexaDay Plus or Pro. All of your tasks, ideas, projects, notes, and journal entries remain safely preserved so you can resume immediately after upgrading—or export your data anytime.',
-    },
-    {
-      q: 'Why are plans priced in USD with live GHS conversion?',
-      a: 'USD is NexaDay’s single internal base currency ($5/month Plus, $10/month Pro). When paying via Paystack in Ghana, the backend retrieves the latest approved USD/GHS exchange rate and locks your exact GHS amount for 15 minutes so you always see the exact Ghana cedi total before paying.',
-    },
-    {
-      q: 'Can I install NexaDay on my phone and work offline?',
-      a: 'Yes. NexaDay is an installable Progressive Web App (PWA) backed by local IndexedDB storage. During an active trial or subscription, you can capture ideas, manage tasks, and run focus timers offline, then sync when reconnected.',
-    },
-  ];
+  const faqs = PUBLIC_FAQ_ITEMS;
 
   return (
     <PublicLayout>
@@ -286,6 +270,75 @@ export const LandingPage: React.FC = () => {
               );
             })}
           </StaggerGroup>
+
+          {/* Answer-First Comparison Matrix for Search & AI Discovery */}
+          <RevealSection className="mt-12 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#0B1220] overflow-hidden">
+            <div className="p-6 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-xl font-bold text-[#101828] dark:text-white">
+                Why choose NexaDay (Nexa) for your daily work over separate apps?
+              </h3>
+              <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 max-w-3xl">
+                Most people juggle four separate tools—a to-do list, a calendar, a notes app, and a habit tracker. NexaDay connects your ideas, daily tasks, schedule, focus sessions, and goals inside one offline-ready system.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    <th className="py-3 px-6 font-semibold">Daily Work Need</th>
+                    <th className="py-3 px-6 font-semibold text-[#2563EB]">NexaDay (Nexa)</th>
+                    <th className="py-3 px-6 font-semibold">Standard To-Do / Notes Apps</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
+                  <tr>
+                    <td className="py-3.5 px-6 font-medium text-[#101828] dark:text-white">
+                      Tasks, Alarms & Time Blocking
+                    </td>
+                    <td className="py-3.5 px-6">
+                      Exact AM/PM task scheduling, local device alerts, subtasks, and hourly calendar blocks in one window
+                    </td>
+                    <td className="py-3.5 px-6 text-slate-500 dark:text-slate-400">
+                      Split across separate checklist and calendar apps
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-3.5 px-6 font-medium text-[#101828] dark:text-white">
+                      Idea Capture to Project Execution
+                    </td>
+                    <td className="py-3.5 px-6">
+                      Voice harmonics & 3-second Idea Vault with 1-click conversion into tracked Projects, Tasks, and Goals
+                    </td>
+                    <td className="py-3.5 px-6 text-slate-500 dark:text-slate-400">
+                      Raw notes stay buried with no execution links
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-3.5 px-6 font-medium text-[#101828] dark:text-white">
+                      Deep Focus & Distraction Lock
+                    </td>
+                    <td className="py-3.5 px-6">
+                      Built-in Pomodoro timer with optional full-screen Focus Lock and habit streak tracking
+                    </td>
+                    <td className="py-3.5 px-6 text-slate-500 dark:text-slate-400">
+                      Requires separate timer and habit tracker apps
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-3.5 px-6 font-medium text-[#101828] dark:text-white">
+                      Offline Mobile Speed (Android & iOS)
+                    </td>
+                    <td className="py-3.5 px-6">
+                      Installable PWA with IndexedDB local saves and automatic cloud sync on reconnect
+                    </td>
+                    <td className="py-3.5 px-6 text-slate-500 dark:text-slate-400">
+                      Often slow or unusable without continuous internet
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </RevealSection>
         </div>
       </section>
 

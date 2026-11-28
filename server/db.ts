@@ -33,6 +33,13 @@ export function getDb(): DatabaseSync {
     db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT;');
   }
 
+  const calColumns = db
+    .prepare("PRAGMA table_info('calendar_events')")
+    .all() as Array<{name: string}>;
+  if (!calColumns.some((col) => col.name === 'location')) {
+    db.exec("ALTER TABLE calendar_events ADD COLUMN location TEXT NOT NULL DEFAULT '';");
+  }
+
   seedDefaults(db);
   dbInstance = db;
   return db;

@@ -289,6 +289,7 @@ export interface CalendarEventRecord {
   userId: string;
   title: string;
   description: string;
+  location: string;
   startAt: string;
   endAt: string;
   allDay: boolean;
