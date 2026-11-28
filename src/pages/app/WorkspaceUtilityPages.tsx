@@ -7,12 +7,15 @@ import {
   HelpCircle,
   LayoutTemplate,
   Lock,
+  RotateCcw,
   Search,
   Settings,
   Shield,
+  Star,
   Trash2,
   Upload,
 } from 'lucide-react';
+import type {UserTemplateState} from '../../../shared/types';
 import {AlarmPreferencesBar} from '../../components/AlarmManager';
 import {AppShell} from '../../components/AppShell';
 import {PublicLayout} from '../../components/PublicLayout';
@@ -32,38 +35,208 @@ interface TemplateSummary {
 }
 
 export const TemplatesPage: React.FC = () => {
-  const {user, entitlement, refreshWorkspaceData, showToast} = useAppStore();
+  const {user, entitlement, bootstrapAuth, refreshWorkspaceData, showToast} = useAppStore();
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [templateState, setTemplateState] = useState<UserTemplateState>(() => {
+    const raw = user?.preferences?.templateState as Partial<UserTemplateState> | undefined;
+    return {
+      defaultTemplateId: raw?.defaultTemplateId || 'clean',
+      defaultTemplateTitle: raw?.defaultTemplateTitle || 'Clean Default Workspace',
+      activeTemplate: raw?.activeTemplate ?? null,
+      previousTemplateId: raw?.previousTemplateId ?? null,
+      previousTemplateTitle: raw?.previousTemplateTitle ?? null,
+      appliedHistory: Array.isArray(raw?.appliedHistory) ? raw.appliedHistory : [],
+    };
+  });
   const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch<{templates: TemplateSummary[]}>('/api/public/cms')
-      .then((d) => setTemplates(d.templates || []))
+    Promise.all([
+      apiFetch<{templates: TemplateSummary[]}>('/api/public/cms'),
+      apiFetch<{templateState: UserTemplateState}>('/api/productivity/templates/state').catch(
+        () => null
+      ),
+    ])
+      .then(([cms, st]) => {
+        setTemplates(cms.templates || []);
+        if (st?.templateState) {
+          setTemplateState(st.templateState);
+        }
+      })
       .finally(() => setLoading(false));
   }, []);
 
+  const syncAfterTemplateChange = async (nextState: UserTemplateState) => {
+    setTemplateState(nextState);
+    await Promise.all([bootstrapAuth(), refreshWorkspaceData()]);
+  };
+
   const applyTemplate = async (id: string) => {
     setError(null);
+    setBusyAction(`apply:${id}`);
     try {
-      await apiFetch(`/api/productivity/templates/apply/${id}`, {method: 'POST'});
-      await refreshWorkspaceData();
-      showToast('Template applied to your workspace');
+      const res = await apiFetch<{ok: boolean; templateState: UserTemplateState}>(
+        `/api/productivity/templates/apply/${id}`,
+        {method: 'POST'}
+      );
+      await syncAfterTemplateChange(res.templateState);
+      showToast('Template applied. You can return to your default anytime.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to apply template.');
+    } finally {
+      setBusyAction(null);
     }
   };
+
+  const setAsDefaultTemplate = async (templateId: string) => {
+    setError(null);
+    setBusyAction(`default:${templateId}`);
+    try {
+      const res = await apiFetch<{ok: boolean; templateState: UserTemplateState}>(
+        '/api/productivity/templates/default',
+        {
+          method: 'POST',
+          body: JSON.stringify({templateId}),
+        }
+      );
+      setTemplateState(res.templateState);
+      await bootstrapAuth();
+      showToast(`Default template set to ${res.templateState.defaultTemplateTitle}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update default template.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const revertToDefault = async () => {
+    setError(null);
+    setBusyAction('revert-default');
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        removedCount: number;
+        templateState: UserTemplateState;
+      }>('/api/productivity/templates/revert-default', {method: 'POST'});
+      await syncAfterTemplateChange(res.templateState);
+      showToast(`Reverted back to default: ${res.templateState.defaultTemplateTitle}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to revert to default template.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const revertToPrevious = async () => {
+    setError(null);
+    setBusyAction('revert-previous');
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        removedCount: number;
+        templateState: UserTemplateState;
+      }>('/api/productivity/templates/revert-previous', {method: 'POST'});
+      await syncAfterTemplateChange(res.templateState);
+      const restoredName = res.templateState.activeTemplate?.title || 'Clean Default Workspace';
+      showToast(`Restored previous template: ${restoredName}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to restore previous template.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const activeTemplateId = templateState.activeTemplate?.templateId || 'clean';
+  const activeTemplateTitle =
+    templateState.activeTemplate?.title || 'Clean Default Workspace (Standard)';
+  const hasNonDefaultActive =
+    activeTemplateId !== templateState.defaultTemplateId ||
+    (templateState.appliedHistory?.length || 0) > 1 ||
+    (templateState.defaultTemplateId === 'clean' && templateState.activeTemplate !== null);
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <LayoutTemplate className="w-6 h-6 text-[#2563EB]" />
-          <span>Productivity & Idea Templates</span>
+          <span>Productivity &amp; Idea Templates</span>
         </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Pre-built workflows for product launches, academic studies, business validation, and daily routines.
         </p>
+      </div>
+
+      {/* Default Template & Revert Controls */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#2563EB] dark:text-blue-400">
+              Default Template &amp; Workspace Restore
+            </div>
+            <div className="text-sm font-semibold text-[#101828] dark:text-white">
+              Active Setup: <span className="text-[#2563EB] dark:text-blue-400">{activeTemplateTitle}</span>
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              Saved Default Template:{' '}
+              <strong className="text-slate-700 dark:text-slate-200">
+                {templateState.defaultTemplateTitle}
+              </strong>{' '}
+              — Switch freely; if you don&apos;t like a template, return to your default without losing your own manual work.
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {hasNonDefaultActive && (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={revertToDefault}
+                className="min-h-[42px] px-4 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>
+                  {busyAction === 'revert-default'
+                    ? 'Restoring Default...'
+                    : `Go Back to Default (${
+                        templateState.defaultTemplateId === 'clean'
+                          ? 'Clean Workspace'
+                          : templateState.defaultTemplateTitle
+                      })`}
+                </span>
+              </button>
+            )}
+
+            {templateState.previousTemplateId &&
+              templateState.previousTemplateId !== templateState.defaultTemplateId && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={revertToPrevious}
+                  className="min-h-[42px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-semibold inline-flex items-center gap-2"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>
+                    {busyAction === 'revert-previous'
+                      ? 'Restoring...'
+                      : `Back to Previous (${templateState.previousTemplateTitle || 'Previous'})`}
+                  </span>
+                </button>
+              )}
+
+            {templateState.defaultTemplateId !== 'clean' && (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => setAsDefaultTemplate('clean')}
+                className="min-h-[42px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-semibold text-slate-600 dark:text-slate-300"
+              >
+                Use Clean Workspace as Default
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {error && (
@@ -85,16 +258,34 @@ export const TemplatesPage: React.FC = () => {
               !isAdmin &&
               ((tpl.included_in_plan === 'pro' && entitlement?.planCode !== 'pro') ||
                 (tpl.included_in_plan === 'plus' && entitlement?.planCode === 'trial'));
+            const isActive = activeTemplateId === tpl.id;
+            const isDefault = templateState.defaultTemplateId === tpl.id;
 
             return (
               <div
                 key={tpl.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 flex flex-col justify-between gap-4"
+                className={`rounded-2xl border bg-white dark:bg-[#101828] p-5 flex flex-col justify-between gap-4 transition-colors ${
+                  isActive
+                    ? 'border-[#2563EB] ring-1 ring-[#2563EB]/20'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
               >
                 <div>
-                  <div className="flex items-center justify-between text-xs text-slate-500">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                     <span className="font-semibold text-[#2563EB]">{tpl.category}</span>
-                    <span className="capitalize">Included in {tpl.included_in_plan}</span>
+                    <div className="flex items-center gap-2">
+                      {isActive && (
+                        <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-[#2563EB] dark:text-blue-300 font-semibold">
+                          Active
+                        </span>
+                      )}
+                      {isDefault && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold">
+                          Default
+                        </span>
+                      )}
+                      <span className="capitalize">Included in {tpl.included_in_plan}</span>
+                    </div>
                   </div>
                   <h2 className="mt-1.5 text-lg font-bold">{tpl.title}</h2>
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
@@ -111,13 +302,46 @@ export const TemplatesPage: React.FC = () => {
                     <span>Upgrade to {tpl.included_in_plan.toUpperCase()} to Use</span>
                   </Link>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => applyTemplate(tpl.id)}
-                    className="min-h-[42px] rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
-                  >
-                    Apply Template to Workspace
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => applyTemplate(tpl.id)}
+                      className="flex-1 min-w-[160px] min-h-[42px] px-3 rounded-xl bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold"
+                    >
+                      {busyAction === `apply:${tpl.id}`
+                        ? 'Applying...'
+                        : isActive
+                          ? 'Re-apply Template'
+                          : 'Apply Template to Workspace'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busyAction !== null || isDefault}
+                      onClick={() => setAsDefaultTemplate(tpl.id)}
+                      className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+                        isDefault
+                          ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Star className="w-3.5 h-3.5" />
+                      <span>{isDefault ? 'Default' : 'Set as Default'}</span>
+                    </button>
+
+                    {isActive && hasNonDefaultActive && (
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={revertToDefault}
+                        className="w-full min-h-[38px] px-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Don&apos;t like it? Go Back to Default Template</span>
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             );

@@ -816,40 +816,172 @@ export async function handleProtectedAdminRoute(ctx: RequestContext): Promise<Re
 
   if (subPath === '/coupons' && method === 'POST') {
     const schema = z.object({
-      code: z.string().min(3).max(32),
+      code: z.string().trim().min(3, 'Coupon code must be at least 3 characters.').max(32),
       discountType: z.enum(['percent', 'fixed_usd_cents']),
       discountValue: z.number().int().positive(),
       planRestriction: z.enum(['plus', 'pro']).nullable().optional(),
       firstPaymentOnly: z.boolean().optional().default(false),
       maxRedemptions: z.number().int().positive().nullable().optional(),
+      perUserLimit: z.number().int().min(1).max(100).optional().default(1),
       expiresAt: z.string().nullable().optional(),
+      isActive: z.boolean().optional().default(true),
     });
     const body = await readJsonBody(request);
     const parsed = schema.safeParse(body);
-    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+    if (!parsed.success) {
+      return jsonResponse(
+        {error: 'INVALID_INPUT', message: parsed.error.issues[0]?.message || 'Check your coupon details.'},
+        400
+      );
+    }
     const d = parsed.data;
+    if (d.discountType === 'percent' && d.discountValue > 100) {
+      return jsonResponse({error: 'INVALID_DISCOUNT', message: 'Percentage discount cannot exceed 100%.'}, 400);
+    }
+    const normalizedCode = d.code.trim().toUpperCase();
+    const existingCode = await db
+      .prepare('SELECT id FROM coupons WHERE code = ?')
+      .bind(normalizedCode)
+      .first<{id: string}>();
+    if (existingCode) {
+      return jsonResponse({error: 'COUPON_EXISTS', message: `Coupon code ${normalizedCode} already exists.`}, 409);
+    }
+
     const id = generateId('cpn');
     await db
       .prepare(
         `INSERT INTO coupons (
            id, code, discount_type, discount_value, plan_restriction,
-           first_payment_only, max_redemptions, expires_at, is_active, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+           first_payment_only, max_redemptions, per_user_limit, expires_at, is_active, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         id,
-        d.code.trim().toUpperCase(),
+        normalizedCode,
         d.discountType,
         d.discountValue,
         d.planRestriction ?? null,
         d.firstPaymentOnly ? 1 : 0,
         d.maxRedemptions ?? null,
-        d.expiresAt ?? null,
+        d.perUserLimit,
+        d.expiresAt ? d.expiresAt.trim() || null : null,
+        d.isActive ? 1 : 0,
         new Date().toISOString()
       )
       .run();
-    await writeAuditLog(db, adminUser.id, 'COUPON_CREATED', 'coupons', id, d.code.toUpperCase());
-    return jsonResponse({ok: true, id}, 201);
+    const coupon = await db.prepare('SELECT * FROM coupons WHERE id = ?').bind(id).first();
+    await writeAuditLog(db, adminUser.id, 'COUPON_CREATED', 'coupons', id, normalizedCode);
+    return jsonResponse({ok: true, id, coupon}, 201);
+  }
+
+  const couponMatch = subPath.match(/^\/coupons\/([^/]+)$/);
+  if (couponMatch && method === 'PATCH') {
+    const couponId = decodeURIComponent(couponMatch[1]);
+    const schema = z.object({
+      code: z.string().trim().min(3, 'Coupon code must be at least 3 characters.').max(32).optional(),
+      discountType: z.enum(['percent', 'fixed_usd_cents']).optional(),
+      discountValue: z.number().int().positive().optional(),
+      planRestriction: z.enum(['plus', 'pro']).nullable().optional(),
+      firstPaymentOnly: z.boolean().optional(),
+      maxRedemptions: z.number().int().positive().nullable().optional(),
+      perUserLimit: z.number().int().min(1).max(100).optional(),
+      expiresAt: z.string().nullable().optional(),
+      isActive: z.boolean().optional(),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      return jsonResponse(
+        {error: 'INVALID_INPUT', message: parsed.error.issues[0]?.message || 'Invalid coupon update payload.'},
+        400
+      );
+    }
+
+    const existing = await db.prepare('SELECT * FROM coupons WHERE id = ?').bind(couponId).first<{
+      id: string;
+      code: string;
+      discount_type: 'percent' | 'fixed_usd_cents';
+      discount_value: number;
+      plan_restriction: string | null;
+      first_payment_only: number;
+      max_redemptions: number | null;
+      per_user_limit: number;
+      expires_at: string | null;
+      is_active: number;
+    }>();
+    if (!existing) return jsonResponse({error: 'NOT_FOUND', message: 'Coupon not found.'}, 404);
+
+    const u = parsed.data;
+    const nextCode = u.code !== undefined ? u.code.trim().toUpperCase() : existing.code;
+    const nextType = u.discountType ?? existing.discount_type;
+    const nextValue = u.discountValue ?? existing.discount_value;
+
+    if (nextType === 'percent' && nextValue > 100) {
+      return jsonResponse({error: 'INVALID_DISCOUNT', message: 'Percentage discount cannot exceed 100%.'}, 400);
+    }
+    if (nextCode !== existing.code) {
+      const conflict = await db
+        .prepare('SELECT id FROM coupons WHERE code = ? AND id != ?')
+        .bind(nextCode, couponId)
+        .first<{id: string}>();
+      if (conflict) {
+        return jsonResponse({error: 'COUPON_EXISTS', message: `Coupon code ${nextCode} already exists.`}, 409);
+      }
+    }
+
+    const nextPlan = u.planRestriction !== undefined ? u.planRestriction : existing.plan_restriction;
+    const nextFirstOnly =
+      u.firstPaymentOnly !== undefined ? (u.firstPaymentOnly ? 1 : 0) : existing.first_payment_only;
+    const nextMaxRedemptions =
+      u.maxRedemptions !== undefined ? u.maxRedemptions : existing.max_redemptions;
+    const nextPerUserLimit = u.perUserLimit ?? existing.per_user_limit;
+    const nextExpiresAt =
+      u.expiresAt !== undefined ? (u.expiresAt ? u.expiresAt.trim() || null : null) : existing.expires_at;
+    const nextIsActive = u.isActive !== undefined ? (u.isActive ? 1 : 0) : existing.is_active;
+
+    await db
+      .prepare(
+        `UPDATE coupons SET
+           code = ?, discount_type = ?, discount_value = ?, plan_restriction = ?,
+           first_payment_only = ?, max_redemptions = ?, per_user_limit = ?,
+           expires_at = ?, is_active = ?
+         WHERE id = ?`
+      )
+      .bind(
+        nextCode,
+        nextType,
+        nextValue,
+        nextPlan,
+        nextFirstOnly,
+        nextMaxRedemptions,
+        nextPerUserLimit,
+        nextExpiresAt,
+        nextIsActive,
+        couponId
+      )
+      .run();
+
+    const coupon = await db.prepare('SELECT * FROM coupons WHERE id = ?').bind(couponId).first();
+    const action =
+      u.isActive !== undefined && Object.keys(u).length === 1
+        ? u.isActive
+          ? 'COUPON_RESUMED'
+          : 'COUPON_STOPPED'
+        : 'COUPON_UPDATED';
+    await writeAuditLog(db, adminUser.id, action, 'coupons', couponId, nextCode, u);
+    return jsonResponse({ok: true, coupon});
+  }
+
+  if (couponMatch && method === 'DELETE') {
+    const couponId = decodeURIComponent(couponMatch[1]);
+    const existing = await db
+      .prepare('SELECT id, code FROM coupons WHERE id = ?')
+      .bind(couponId)
+      .first<{id: string; code: string}>();
+    if (!existing) return jsonResponse({error: 'NOT_FOUND', message: 'Coupon not found.'}, 404);
+    await db.prepare('DELETE FROM coupons WHERE id = ?').bind(couponId).run();
+    await writeAuditLog(db, adminUser.id, 'COUPON_DELETED', 'coupons', couponId, existing.code);
+    return jsonResponse({ok: true});
   }
 
   if (subPath === '/cms' && method === 'GET') {

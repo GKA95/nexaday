@@ -14,15 +14,20 @@ import {
   KeyRound,
   Lock,
   Moon,
+  Pause,
+  Pencil,
+  Play,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Sun,
   Tag,
+  Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import type {EntitlementSummary, PlanCode} from '../../../shared/types';
+import type {CouponRecord, EntitlementSummary, PlanCode} from '../../../shared/types';
 import {BrandLogo} from '../../components/BrandLogo';
 import {PageTransition} from '../../components/MotionPrimitives';
 import {apiFetch, setMemoryAuthToken} from '../../lib/api';
@@ -98,7 +103,7 @@ export const AdminConsolePage: React.FC = () => {
   const [fxData, setFxData] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
   const [aiSettings, setAiSettings] = useState<any>(null);
-  const [coupons, setCoupons] = useState<any[]>([]);
+  const [coupons, setCoupons] = useState<CouponRecord[]>([]);
   const [cmsData, setCmsData] = useState<any>(null);
   const [tickets, setTickets] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -109,10 +114,40 @@ export const AdminConsolePage: React.FC = () => {
   const [overrideSource, setOverrideSource] = useState('Bank of Ghana Reference');
   const [overrideReason, setOverrideReason] = useState('');
 
-  // New coupon form
+  // New coupon form & management state
   const [couponCode, setCouponCode] = useState('');
   const [couponType, setCouponType] = useState<'percent' | 'fixed_usd_cents'>('percent');
   const [couponVal, setCouponVal] = useState(20);
+  const [couponPlanRestriction, setCouponPlanRestriction] = useState<'all' | 'plus' | 'pro'>('all');
+  const [couponMaxRedemptions, setCouponMaxRedemptions] = useState('');
+  const [couponPerUserLimit, setCouponPerUserLimit] = useState('1');
+  const [couponExpiresAt, setCouponExpiresAt] = useState('');
+  const [couponFirstPaymentOnly, setCouponFirstPaymentOnly] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [couponBusyId, setCouponBusyId] = useState<string | null>(null);
+  const [editingCouponId, setEditingCouponId] = useState<string | null>(null);
+  const [confirmDeleteCouponId, setConfirmDeleteCouponId] = useState<string | null>(null);
+  const [editCouponForm, setEditCouponForm] = useState<{
+    code: string;
+    discountType: 'percent' | 'fixed_usd_cents';
+    discountValue: number;
+    planRestriction: 'all' | 'plus' | 'pro';
+    maxRedemptions: string;
+    perUserLimit: string;
+    expiresAt: string;
+    firstPaymentOnly: boolean;
+    isActive: boolean;
+  }>({
+    code: '',
+    discountType: 'percent',
+    discountValue: 10,
+    planRestriction: 'all',
+    maxRedemptions: '',
+    perUserLimit: '1',
+    expiresAt: '',
+    firstPaymentOnly: false,
+    isActive: true,
+  });
 
   const checkBootstrap = async () => {
     setStatusLoading(true);
@@ -974,62 +1009,618 @@ export const AdminConsolePage: React.FC = () => {
           {/* COUPONS */}
           {tab === 'coupons' && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 flex flex-wrap gap-3">
-                <input
-                  type="text"
-                  value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value)}
-                  placeholder="COUPON CODE (e.g. LAUNCH20)"
-                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs uppercase"
-                />
-                <select
-                  value={couponType}
-                  onChange={(e) =>
-                    setCouponType(e.target.value as 'percent' | 'fixed_usd_cents')
-                  }
-                  className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs"
-                >
-                  <option value="percent">% Discount (USD)</option>
-                  <option value="fixed_usd_cents">Fixed USD Cents</option>
-                </select>
-                <input
-                  type="number"
-                  value={couponVal}
-                  onChange={(e) => setCouponVal(Number(e.target.value))}
-                  className="w-24 min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setCouponError(null);
+                  setCouponBusyId('create');
+                  try {
                     await apiFetch('/api/admin/coupons', {
                       method: 'POST',
                       body: JSON.stringify({
-                        code: couponCode,
+                        code: couponCode.trim().toUpperCase(),
                         discountType: couponType,
-                        discountValue: couponVal,
+                        discountValue: Number(couponVal),
+                        planRestriction:
+                          couponPlanRestriction === 'all' ? null : couponPlanRestriction,
+                        firstPaymentOnly: couponFirstPaymentOnly,
+                        maxRedemptions: couponMaxRedemptions.trim()
+                          ? Number(couponMaxRedemptions)
+                          : null,
+                        perUserLimit: Math.max(1, Number(couponPerUserLimit) || 1),
+                        expiresAt: couponExpiresAt ? `${couponExpiresAt}T23:59:59.000Z` : null,
                       }),
                     });
                     setCouponCode('');
-                    setFeedback('Coupon created.');
-                    loadTab('coupons');
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-semibold"
-                >
-                  Create USD Coupon
-                </button>
-              </div>
-              <div className="space-y-2">
-                {coupons.map((c) => (
-                  <div
-                    key={c.id}
-                    className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] flex justify-between text-xs"
-                  >
-                    <span className="font-mono font-bold">{c.code}</span>
-                    <span className="tabular-nums">
-                      {c.discount_type} · {c.discount_value} · Redeemed {c.redemption_count}x
+                    setCouponMaxRedemptions('');
+                    setCouponPerUserLimit('1');
+                    setCouponExpiresAt('');
+                    setCouponFirstPaymentOnly(false);
+                    setCouponPlanRestriction('all');
+                    await loadTab('coupons');
+                    setFeedback('Coupon created and active immediately.');
+                  } catch (err) {
+                    setCouponError(
+                      err instanceof Error ? err.message : 'Could not create coupon.'
+                    );
+                  } finally {
+                    setCouponBusyId(null);
+                  }
+                }}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold">Create Promo Coupon (USD Base)</h2>
+                  <span className="text-[11px] text-slate-400">
+                    Discounts apply before live USD → GHS checkout conversion
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Coupon Code
                     </span>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={32}
+                      value={couponCode}
+                      onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                      placeholder="LAUNCH20"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 uppercase font-mono"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Discount Type
+                    </span>
+                    <select
+                      value={couponType}
+                      onChange={(e) =>
+                        setCouponType(e.target.value as 'percent' | 'fixed_usd_cents')
+                      }
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    >
+                      <option value="percent">% Discount (1–100%)</option>
+                      <option value="fixed_usd_cents">Fixed USD Cents (e.g. 200 = $2)</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      {couponType === 'percent' ? 'Percent Off (%)' : 'USD Cents Off'}
+                    </span>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={couponType === 'percent' ? 100 : 100000}
+                      value={couponVal}
+                      onChange={(e) => setCouponVal(Number(e.target.value))}
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Plan Restriction
+                    </span>
+                    <select
+                      value={couponPlanRestriction}
+                      onChange={(e) =>
+                        setCouponPlanRestriction(e.target.value as 'all' | 'plus' | 'pro')
+                      }
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    >
+                      <option value="all">All Paid Plans (Plus &amp; Pro)</option>
+                      <option value="plus">NexaDay Plus Only</option>
+                      <option value="pro">NexaDay Pro Only</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Max Redemptions (Optional)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={couponMaxRedemptions}
+                      onChange={(e) => setCouponMaxRedemptions(e.target.value)}
+                      placeholder="Unlimited"
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Uses Per Customer
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={couponPerUserLimit}
+                      onChange={(e) => setCouponPerUserLimit(e.target.value)}
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 block">
+                      Expiry Date (Optional)
+                    </span>
+                    <input
+                      type="date"
+                      value={couponExpiresAt}
+                      onChange={(e) => setCouponExpiresAt(e.target.value)}
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                    />
+                  </label>
+
+                  <div className="flex items-end pb-1">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none min-h-[40px]">
+                      <input
+                        type="checkbox"
+                        checked={couponFirstPaymentOnly}
+                        onChange={(e) => setCouponFirstPaymentOnly(e.target.checked)}
+                        className="w-4 h-4 accent-[#2563EB]"
+                      />
+                      <span className="font-semibold text-slate-600 dark:text-slate-300">
+                        First payment only
+                      </span>
+                    </label>
                   </div>
-                ))}
+                </div>
+
+                {couponError && <p className="text-xs text-red-500 font-medium">{couponError}</p>}
+
+                <div className="pt-1">
+                  <button
+                    type="submit"
+                    disabled={couponBusyId !== null}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold"
+                  >
+                    {couponBusyId === 'create' ? 'Creating...' : 'Create USD Coupon'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-3">
+                {coupons.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 text-center text-xs text-slate-500">
+                    No coupons created yet. Create a promotional code above to get started.
+                  </div>
+                ) : (
+                  coupons.map((c) => {
+                    const isExpired =
+                      Boolean(c.expires_at) && new Date(c.expires_at!).getTime() <= Date.now();
+                    const isLimitReached =
+                      c.max_redemptions !== null && c.redemption_count >= c.max_redemptions;
+                    const isActive = Boolean(c.is_active) && !isExpired && !isLimitReached;
+                    const isEditing = editingCouponId === c.id;
+                    const isConfirmingDelete = confirmDeleteCouponId === c.id;
+
+                    return (
+                      <div
+                        key={c.id}
+                        className={`rounded-2xl border bg-white dark:bg-[#101828] p-4 space-y-3 text-xs ${
+                          c.is_active
+                            ? 'border-slate-200 dark:border-slate-800'
+                            : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/30 dark:bg-amber-950/10'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-sm px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+                                {c.code}
+                              </span>
+                              {!c.is_active ? (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-semibold">
+                                  Stopped
+                                </span>
+                              ) : isExpired ? (
+                                <span className="px-2 py-0.5 rounded-md bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 font-semibold">
+                                  Expired
+                                </span>
+                              ) : isLimitReached ? (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
+                                  Limit Reached
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">
+                                  Active
+                                </span>
+                              )}
+                              <span className="font-semibold text-[#2563EB] dark:text-blue-400">
+                                {c.discount_type === 'percent'
+                                  ? `${c.discount_value}% OFF`
+                                  : `$${(c.discount_value / 100).toFixed(2)} USD OFF`}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-500 dark:text-slate-400 tabular-nums">
+                              <span>
+                                Scope:{' '}
+                                {c.plan_restriction
+                                  ? `${c.plan_restriction.toUpperCase()} only`
+                                  : 'All Plans'}
+                              </span>
+                              <span>
+                                Redeemed: {c.redemption_count}
+                                {c.max_redemptions !== null ? ` / ${c.max_redemptions}` : 'x'}
+                              </span>
+                              <span>Per customer: {c.per_user_limit}x</span>
+                              {Boolean(c.first_payment_only) && <span>First payment only</span>}
+                              {c.expires_at && (
+                                <span>Expires: {String(c.expires_at).slice(0, 10)}</span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={couponBusyId !== null}
+                              onClick={async () => {
+                                setCouponError(null);
+                                setCouponBusyId(c.id);
+                                try {
+                                  const nextActive = !Boolean(c.is_active);
+                                  await apiFetch(`/api/admin/coupons/${c.id}`, {
+                                    method: 'PATCH',
+                                    body: JSON.stringify({isActive: nextActive}),
+                                  });
+                                  await loadTab('coupons');
+                                  setFeedback(
+                                    nextActive
+                                      ? `Coupon ${c.code} resumed and active.`
+                                      : `Coupon ${c.code} stopped.`
+                                  );
+                                } catch (err) {
+                                  setCouponError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Unable to update coupon status.'
+                                  );
+                                } finally {
+                                  setCouponBusyId(null);
+                                }
+                              }}
+                              className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 ${
+                                isActive || Boolean(c.is_active)
+                                  ? 'border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                                  : 'border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                              }`}
+                            >
+                              {Boolean(c.is_active) ? (
+                                <>
+                                  <Pause className="w-3.5 h-3.5" />
+                                  <span>Stop</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="w-3.5 h-3.5" />
+                                  <span>Activate</span>
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={couponBusyId !== null}
+                              onClick={() => {
+                                if (isEditing) {
+                                  setEditingCouponId(null);
+                                  return;
+                                }
+                                setConfirmDeleteCouponId(null);
+                                setEditingCouponId(c.id);
+                                setEditCouponForm({
+                                  code: c.code,
+                                  discountType: c.discount_type,
+                                  discountValue: c.discount_value,
+                                  planRestriction: c.plan_restriction || 'all',
+                                  maxRedemptions:
+                                    c.max_redemptions !== null ? String(c.max_redemptions) : '',
+                                  perUserLimit: String(c.per_user_limit || 1),
+                                  expiresAt: c.expires_at ? String(c.expires_at).slice(0, 10) : '',
+                                  firstPaymentOnly: Boolean(c.first_payment_only),
+                                  isActive: Boolean(c.is_active),
+                                });
+                              }}
+                              className="min-h-[36px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5"
+                            >
+                              {isEditing ? (
+                                <>
+                                  <X className="w-3.5 h-3.5" />
+                                  <span>Close</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>Edit</span>
+                                </>
+                              )}
+                            </button>
+
+                            {!isConfirmingDelete ? (
+                              <button
+                                type="button"
+                                disabled={couponBusyId !== null}
+                                onClick={() => {
+                                  setEditingCouponId(null);
+                                  setConfirmDeleteCouponId(c.id);
+                                }}
+                                className="min-h-[36px] px-3 rounded-xl border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-semibold inline-flex items-center gap-1.5"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
+                              </button>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={couponBusyId !== null}
+                                  onClick={async () => {
+                                    setCouponError(null);
+                                    setCouponBusyId(c.id);
+                                    try {
+                                      await apiFetch(`/api/admin/coupons/${c.id}`, {
+                                        method: 'DELETE',
+                                      });
+                                      setConfirmDeleteCouponId(null);
+                                      await loadTab('coupons');
+                                      setFeedback(`Coupon ${c.code} deleted.`);
+                                    } catch (err) {
+                                      setCouponError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Could not delete coupon.'
+                                      );
+                                    } finally {
+                                      setCouponBusyId(null);
+                                    }
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                                >
+                                  Confirm Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteCouponId(null)}
+                                  className="min-h-[36px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {isEditing && (
+                          <form
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              setCouponError(null);
+                              setCouponBusyId(c.id);
+                              try {
+                                await apiFetch(`/api/admin/coupons/${c.id}`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({
+                                    code: editCouponForm.code.trim().toUpperCase(),
+                                    discountType: editCouponForm.discountType,
+                                    discountValue: Number(editCouponForm.discountValue),
+                                    planRestriction:
+                                      editCouponForm.planRestriction === 'all'
+                                        ? null
+                                        : editCouponForm.planRestriction,
+                                    firstPaymentOnly: editCouponForm.firstPaymentOnly,
+                                    maxRedemptions: editCouponForm.maxRedemptions.trim()
+                                      ? Number(editCouponForm.maxRedemptions)
+                                      : null,
+                                    perUserLimit: Math.max(
+                                      1,
+                                      Number(editCouponForm.perUserLimit) || 1
+                                    ),
+                                    expiresAt: editCouponForm.expiresAt
+                                      ? `${editCouponForm.expiresAt}T23:59:59.000Z`
+                                      : null,
+                                    isActive: editCouponForm.isActive,
+                                  }),
+                                });
+                                setEditingCouponId(null);
+                                await loadTab('coupons');
+                                setFeedback(
+                                  `Coupon ${editCouponForm.code.trim().toUpperCase()} updated.`
+                                );
+                              } catch (err) {
+                                setCouponError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to save coupon changes.'
+                                );
+                              } finally {
+                                setCouponBusyId(null);
+                              }
+                            }}
+                            className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3"
+                          >
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                              <label className="space-y-1">
+                                <span className="font-semibold block">Code</span>
+                                <input
+                                  type="text"
+                                  required
+                                  minLength={3}
+                                  maxLength={32}
+                                  value={editCouponForm.code}
+                                  onChange={(e) =>
+                                    setEditCouponForm((f) => ({
+                                      ...f,
+                                      code: e.target.value.toUpperCase(),
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 uppercase font-mono"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="font-semibold block">Type</span>
+                                <select
+                                  value={editCouponForm.discountType}
+                                  onChange={(e) =>
+                                    setEditCouponForm((f) => ({
+                                      ...f,
+                                      discountType: e.target.value as
+                                        | 'percent'
+                                        | 'fixed_usd_cents',
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                                >
+                                  <option value="percent">% Discount</option>
+                                  <option value="fixed_usd_cents">Fixed USD Cents</option>
+                                </select>
+                              </label>
+                              <label className="space-y-1">
+                                <span className="font-semibold block">Value</span>
+                                <input
+                                  type="number"
+                                  required
+                                  min={1}
+                                  max={
+                                    editCouponForm.discountType === 'percent' ? 100 : 100000
+                                  }
+                                  value={editCouponForm.discountValue}
+                                  onChange={(e) =>
+                                    setEditCouponForm((f) => ({
+                                      ...f,
+                                      discountValue: Number(e.target.value),
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="font-semibold block">Plan Scope</span>
+                                <select
+                                  value={editCouponForm.planRestriction}
+                                  onChange={(e) =>
+                                    setEditCouponForm((f) => ({
+                                      ...f,
+                                      planRestriction: e.target.value as 'all' | 'plus' | 'pro',
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                                >
+                                  <option value="all">All Paid Plans</option>
+                                  <option value="plus">Plus Only</option>
+                                  <option value="pro">Pro Only</option>
+                                </select>
+                              </label>
+                              <label className="space-y-1">
+                                <span className="font-semibold block">Max Redemptions</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={editCouponForm.maxRedemptions}
+                                  onChange={(e) =>
+                                    setEditCouponForm((f) => ({
+                                      ...f,
+                                      maxRedemptions: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Unlimited"
+                                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="font-semibold block">Per Customer Limit</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={100}
+                                  value={editCouponForm.perUserLimit}
+                                  onChange={(e) =>
+                                    setEditCouponForm((f) => ({
+                                      ...f,
+                                      perUserLimit: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="font-semibold block">Expires On</span>
+                                <input
+                                  type="date"
+                                  value={editCouponForm.expiresAt}
+                                  onChange={(e) =>
+                                    setEditCouponForm((f) => ({
+                                      ...f,
+                                      expiresAt: e.target.value,
+                                    }))
+                                  }
+                                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
+                                />
+                              </label>
+                              <div className="flex flex-col justify-center gap-2 pt-2">
+                                <label className="inline-flex items-center gap-2 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={editCouponForm.firstPaymentOnly}
+                                    onChange={(e) =>
+                                      setEditCouponForm((f) => ({
+                                        ...f,
+                                        firstPaymentOnly: e.target.checked,
+                                      }))
+                                    }
+                                    className="w-4 h-4 accent-[#2563EB]"
+                                  />
+                                  <span className="font-semibold">First payment only</span>
+                                </label>
+                                <label className="inline-flex items-center gap-2 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={editCouponForm.isActive}
+                                    onChange={(e) =>
+                                      setEditCouponForm((f) => ({
+                                        ...f,
+                                        isActive: e.target.checked,
+                                      }))
+                                    }
+                                    className="w-4 h-4 accent-[#2563EB]"
+                                  />
+                                  <span className="font-semibold">Coupon active</span>
+                                </label>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="submit"
+                                disabled={couponBusyId !== null}
+                                className="min-h-[38px] px-4 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-semibold"
+                              >
+                                Save Changes
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingCouponId(null)}
+                                className="min-h-[38px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}

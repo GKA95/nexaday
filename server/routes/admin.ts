@@ -690,37 +690,181 @@ adminRouter.get('/coupons', (_req, res) => {
 
 adminRouter.post('/coupons', (req: AuthedRequest, res) => {
   const schema = z.object({
-    code: z.string().min(3).max(32),
+    code: z.string().trim().min(3, 'Coupon code must be at least 3 characters.').max(32),
     discountType: z.enum(['percent', 'fixed_usd_cents']),
     discountValue: z.number().int().positive(),
     planRestriction: z.enum(['plus', 'pro']).nullable().optional(),
     firstPaymentOnly: z.boolean().optional().default(false),
     maxRedemptions: z.number().int().positive().nullable().optional(),
+    perUserLimit: z.number().int().min(1).max(100).optional().default(1),
     expiresAt: z.string().nullable().optional(),
+    isActive: z.boolean().optional().default(true),
   });
   const parsed = schema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
-  const db = getDb();
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'INVALID_INPUT',
+      message: parsed.error.issues[0]?.message || 'Check your coupon details.',
+    });
+  }
   const d = parsed.data;
+  if (d.discountType === 'percent' && d.discountValue > 100) {
+    return res.status(400).json({
+      error: 'INVALID_DISCOUNT',
+      message: 'Percentage discount cannot exceed 100%.',
+    });
+  }
+  const normalizedCode = d.code.trim().toUpperCase();
+  const db = getDb();
+  const existingCode = db.prepare('SELECT id FROM coupons WHERE code = ?').get(normalizedCode) as
+    | {id: string}
+    | undefined;
+  if (existingCode) {
+    return res.status(409).json({
+      error: 'COUPON_EXISTS',
+      message: `Coupon code ${normalizedCode} already exists.`,
+    });
+  }
+
   const id = generateId('cpn');
   db.prepare(`
     INSERT INTO coupons (
       id, code, discount_type, discount_value, plan_restriction,
-      first_payment_only, max_redemptions, expires_at, is_active, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+      first_payment_only, max_redemptions, per_user_limit, expires_at, is_active, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
-    d.code.trim().toUpperCase(),
+    normalizedCode,
     d.discountType,
     d.discountValue,
     d.planRestriction ?? null,
     d.firstPaymentOnly ? 1 : 0,
     d.maxRedemptions ?? null,
-    d.expiresAt ?? null,
+    d.perUserLimit,
+    d.expiresAt ? d.expiresAt.trim() || null : null,
+    d.isActive ? 1 : 0,
     new Date().toISOString()
   );
-  writeAuditLog(req.user!.id, 'COUPON_CREATED', 'coupons', id, d.code.toUpperCase());
-  res.status(201).json({ok: true, id});
+  const coupon = db.prepare('SELECT * FROM coupons WHERE id = ?').get(id);
+  writeAuditLog(req.user!.id, 'COUPON_CREATED', 'coupons', id, normalizedCode);
+  res.status(201).json({ok: true, id, coupon});
+});
+
+adminRouter.patch('/coupons/:id', (req: AuthedRequest, res) => {
+  const schema = z.object({
+    code: z.string().trim().min(3, 'Coupon code must be at least 3 characters.').max(32).optional(),
+    discountType: z.enum(['percent', 'fixed_usd_cents']).optional(),
+    discountValue: z.number().int().positive().optional(),
+    planRestriction: z.enum(['plus', 'pro']).nullable().optional(),
+    firstPaymentOnly: z.boolean().optional(),
+    maxRedemptions: z.number().int().positive().nullable().optional(),
+    perUserLimit: z.number().int().min(1).max(100).optional(),
+    expiresAt: z.string().nullable().optional(),
+    isActive: z.boolean().optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      error: 'INVALID_INPUT',
+      message: parsed.error.issues[0]?.message || 'Invalid coupon update payload.',
+    });
+  }
+
+  const db = getDb();
+  const existing = db.prepare('SELECT * FROM coupons WHERE id = ?').get(req.params.id) as
+    | {
+        id: string;
+        code: string;
+        discount_type: 'percent' | 'fixed_usd_cents';
+        discount_value: number;
+        plan_restriction: string | null;
+        first_payment_only: number;
+        max_redemptions: number | null;
+        per_user_limit: number;
+        expires_at: string | null;
+        is_active: number;
+      }
+    | undefined;
+  if (!existing) {
+    return res.status(404).json({error: 'NOT_FOUND', message: 'Coupon not found.'});
+  }
+
+  const u = parsed.data;
+  const nextCode = u.code !== undefined ? u.code.trim().toUpperCase() : existing.code;
+  const nextType = u.discountType ?? existing.discount_type;
+  const nextValue = u.discountValue ?? existing.discount_value;
+
+  if (nextType === 'percent' && nextValue > 100) {
+    return res.status(400).json({
+      error: 'INVALID_DISCOUNT',
+      message: 'Percentage discount cannot exceed 100%.',
+    });
+  }
+
+  if (nextCode !== existing.code) {
+    const conflict = db
+      .prepare('SELECT id FROM coupons WHERE code = ? AND id != ?')
+      .get(nextCode, req.params.id) as {id: string} | undefined;
+    if (conflict) {
+      return res.status(409).json({
+        error: 'COUPON_EXISTS',
+        message: `Coupon code ${nextCode} already exists.`,
+      });
+    }
+  }
+
+  const nextPlan =
+    u.planRestriction !== undefined ? u.planRestriction : existing.plan_restriction;
+  const nextFirstOnly =
+    u.firstPaymentOnly !== undefined ? (u.firstPaymentOnly ? 1 : 0) : existing.first_payment_only;
+  const nextMaxRedemptions =
+    u.maxRedemptions !== undefined ? u.maxRedemptions : existing.max_redemptions;
+  const nextPerUserLimit = u.perUserLimit ?? existing.per_user_limit;
+  const nextExpiresAt =
+    u.expiresAt !== undefined ? (u.expiresAt ? u.expiresAt.trim() || null : null) : existing.expires_at;
+  const nextIsActive = u.isActive !== undefined ? (u.isActive ? 1 : 0) : existing.is_active;
+
+  db.prepare(`
+    UPDATE coupons SET
+      code = ?, discount_type = ?, discount_value = ?, plan_restriction = ?,
+      first_payment_only = ?, max_redemptions = ?, per_user_limit = ?,
+      expires_at = ?, is_active = ?
+    WHERE id = ?
+  `).run(
+    nextCode,
+    nextType,
+    nextValue,
+    nextPlan,
+    nextFirstOnly,
+    nextMaxRedemptions,
+    nextPerUserLimit,
+    nextExpiresAt,
+    nextIsActive,
+    req.params.id
+  );
+
+  const coupon = db.prepare('SELECT * FROM coupons WHERE id = ?').get(req.params.id);
+  const action =
+    u.isActive !== undefined && Object.keys(u).length === 1
+      ? u.isActive
+        ? 'COUPON_RESUMED'
+        : 'COUPON_STOPPED'
+      : 'COUPON_UPDATED';
+  writeAuditLog(req.user!.id, action, 'coupons', req.params.id, nextCode, u);
+  res.json({ok: true, coupon});
+});
+
+adminRouter.delete('/coupons/:id', (req: AuthedRequest, res) => {
+  const db = getDb();
+  const existing = db.prepare('SELECT id, code FROM coupons WHERE id = ?').get(req.params.id) as
+    | {id: string; code: string}
+    | undefined;
+  if (!existing) {
+    return res.status(404).json({error: 'NOT_FOUND', message: 'Coupon not found.'});
+  }
+  db.prepare('DELETE FROM coupons WHERE id = ?').run(req.params.id);
+  writeAuditLog(req.user!.id, 'COUPON_DELETED', 'coupons', req.params.id, existing.code);
+  res.json({ok: true});
 });
 
 // CMS Content Management

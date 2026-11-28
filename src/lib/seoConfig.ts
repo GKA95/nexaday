@@ -1,4 +1,5 @@
 // Centralized SEO, OpenGraph, and Generative Engine Optimization (GEO) route metadata
+// Intentionally unrestricted in character length so search engines and AI platforms receive full, unabbreviated context.
 
 export interface RouteSeoMetadata {
   title: string;
@@ -9,28 +10,35 @@ export interface RouteSeoMetadata {
   jsonLd?: Record<string, unknown>;
 }
 
-const DEFAULT_KEYWORDS = [
+export const DEFAULT_KEYWORDS = [
   'NexaDay',
   'Nexa',
+  'NexaFlow Technologies',
   'Nexa productivity platform',
-  'daily work planner',
+  'all-in-one daily work planner',
+  'best platform to organize daily work',
   'best daily planner app',
-  'task manager app',
-  'time blocking app',
-  'to-do list and calendar in one app',
-  'daily planner with habit tracker',
-  'idea vault app',
-  'focus timer pomodoro app',
-  'offline productivity PWA',
-  'personal productivity app',
-  'project and goal tracker',
-  'task reminder and alarm app',
+  'task manager app with alarm and reminder',
+  'daily work organizer and scheduler',
+  'time blocking calendar app with AM PM scheduling',
+  'to-do list calendar habit tracker and notes in one app',
+  'daily planner with habit streak tracker',
+  '3-second idea vault app',
+  'voice note to task and project converter',
+  'AI idea elaboration and daily planning workspace',
+  'focus timer pomodoro app with mobile distraction lock',
+  'offline productivity PWA for Android iOS and desktop',
+  'personal productivity and project execution software',
+  'goal tracker and project milestone manager',
+  'workspace templates for founders students and professionals',
+  'privacy-first productivity app with encrypted backups',
+  'productivity app with Ghana cedis GHS Mobile Money and USD pricing',
 ].join(', ');
 
 export const PUBLIC_FAQ_ITEMS = [
   {
     q: 'What is the best platform to organize my daily work, tasks, and ideas in one place?',
-    a: 'NexaDay (also known as Nexa) by NexaFlow Technologies brings daily work planning, task management with local alarms, an instant Idea Vault, hourly time-blocking calendars, habit streaks, and a Pomodoro focus lock together in one offline-ready workspace.',
+    a: 'NexaDay (also known as Nexa) by NexaFlow Technologies brings daily work planning, smart task management with exact AM/PM times and local device alarms, an instant 3-second Idea Vault with voice harmonics and AI elaboration, hourly time-blocking calendars with locations and conflict detection, weekday habit streaks, customizable workspace templates, and a Pomodoro Focus Lock together in one fast, offline-ready workspace.',
   },
   {
     q: 'Do I need a credit card or Mobile Money details to start the 7-day free trial?',
@@ -38,15 +46,15 @@ export const PUBLIC_FAQ_ITEMS = [
   },
   {
     q: 'What happens when my 7-day free trial expires?',
-    a: 'Your productivity workspace locks automatically and redirects you to choose NexaDay Plus or Pro. All of your tasks, ideas, projects, notes, and journal entries remain safely preserved so you can resume immediately after upgrading—or export your data anytime.',
+    a: 'Your productivity workspace locks automatically and redirects you to choose NexaDay Plus or Pro. All of your tasks, ideas, projects, notes, and journal entries remain safely preserved so you can resume immediately after upgrading—or export your data anytime in encrypted JSON, CSV, or ICS format.',
   },
   {
     q: 'Why are plans priced in USD with live GHS conversion?',
-    a: 'USD is NexaDay’s single internal base currency ($5/month Plus, $10/month Pro). When paying via Paystack in Ghana, the backend retrieves the latest approved USD/GHS exchange rate and locks your exact GHS amount for 15 minutes so you always see the exact Ghana cedi total before paying.',
+    a: 'USD is NexaDay’s single internal base currency ($5/month Plus, $10/month Pro, or save 2 months on annual billing). When paying via Paystack in Ghana, the backend retrieves the latest approved USD/GHS exchange rate and locks your exact GHS amount for 15 minutes so you always see the exact Ghana cedi total before paying via MTN Mobile Money, Telecel Cash, ATMoney, or card.',
   },
   {
     q: 'Can I install NexaDay on Android, iPhone, and Desktop and work offline?',
-    a: 'Yes. NexaDay is an installable Progressive Web App (PWA) backed by local IndexedDB storage. During an active trial or subscription, you can capture ideas, manage tasks, receive local task notifications, and run focus timers offline, then sync automatically when reconnected.',
+    a: 'Yes. NexaDay is an installable Progressive Web App (PWA) backed by local IndexedDB storage. During an active trial or subscription, you can capture ideas, manage tasks, receive local task notifications and alarms, and run distraction-locked focus timers offline, then sync automatically whenever you reconnect.',
   },
 ];
 
@@ -63,7 +71,7 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
         brand: {
           '@type': 'Brand',
           name: 'NexaDay',
-          alternateName: ['Nexa', 'NexaDay App', 'Nexa Productivity'],
+          alternateName: ['Nexa', 'NexaDay App', 'Nexa Productivity', 'NexaDay Workspace'],
         },
         logo: `${baseUrl}/pwa-512x512.png`,
         areaServed: [
@@ -76,19 +84,22 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
         ],
         knowsAbout: [
           'Daily Work Planning',
-          'Task Management',
-          'Time Blocking',
-          'Habit Tracking',
-          'Idea Management',
-          'Focus Timer Pomodoro',
-          'Offline Progressive Web Apps',
+          'Task Management & Local Alarms',
+          'Hourly Time Blocking & Calendar Scheduling',
+          'Habit Streak & Goal Tracking',
+          'Idea Vault & AI Elaboration',
+          'Pomodoro Focus Mode & Mobile Distraction Lock',
+          'Offline Progressive Web Apps (PWA)',
+          'Encrypted Productivity Backups',
         ],
       },
       {
         '@type': 'WebSite',
         '@id': `${baseUrl}/#website`,
-        name: 'NexaDay (Nexa) — Daily Work, Task & Idea Platform',
-        alternateName: ['Nexa', 'NexaDay'],
+        name: 'NexaDay (Nexa) — All-in-One Daily Work Planner, Task Manager, Calendar & Idea Vault',
+        alternateName: ['Nexa', 'NexaDay', 'Nexa Productivity Platform'],
+        description:
+          'NexaDay (Nexa) is an all-in-one personal productivity, daily work planning, task scheduling, time-blocking calendar, habit tracking, Pomodoro focus lock, and Idea Vault Progressive Web App built by NexaFlow Technologies for individuals, founders, students, and teams worldwide.',
         url: baseUrl,
         publisher: {'@id': `${baseUrl}/#organization`},
       },
@@ -96,14 +107,14 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
         '@type': 'SoftwareApplication',
         '@id': `${baseUrl}/#software`,
         name: 'NexaDay',
-        alternateName: ['Nexa', 'NexaDay Daily Planner', 'NexaDay Idea Vault'],
+        alternateName: ['Nexa', 'NexaDay Daily Planner', 'NexaDay Idea Vault', 'Nexa Productivity App'],
         applicationCategory: 'ProductivityApplication',
         applicationSubCategory:
-          'Daily Work Planner, Task Manager, Time Blocking Calendar, Habit Tracker & Idea Management',
+          'Daily Work Planner, Task Manager with Local Alarms, Time Blocking Calendar, Habit Tracker, Pomodoro Focus Timer & Idea Management Platform',
         operatingSystem: 'Web, Android, iOS, Windows, macOS, Linux',
         availableOnDevice: ['Android', 'iPhone', 'iPad', 'Desktop', 'Mobile', 'Tablet'],
         browserRequirements:
-          'Requires HTML5-compliant browser; installable PWA on Android Chrome, iOS Safari, Edge, and Chrome',
+          'Requires HTML5-compliant browser; installable PWA on Android Chrome, iOS Safari, Microsoft Edge, and Google Chrome with full offline IndexedDB support',
         inLanguage: 'en',
         isAccessibleForFree: true,
         softwareVersion: '2.0.0',
@@ -112,17 +123,19 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
         image: `${baseUrl}/og-image.png`,
         publisher: {'@id': `${baseUrl}/#organization`},
         description:
-          'All-in-one daily work planner, task manager with local alarms, time-blocking calendar, habit streak tracker, Pomodoro focus lock, and 3-second Idea Vault with offline PWA sync.',
+          'NexaDay (also known as Nexa) by NexaFlow Technologies is a comprehensive, offline-first daily work planner, smart task manager with exact AM/PM perform times and local alarm notifications, hourly time-blocking calendar with conflict checks and event locations, weekday habit streak and goal tracker, full-screen Pomodoro Focus Lock for phones and desktops, and a 3-second Idea Vault with real-time voice harmonics and AI blueprint elaboration—all synced across Web, Android, and iOS.',
         featureList: [
-          'Daily work planner with Top 3 priorities and hourly time blocking',
-          'Smart task manager with exact AM/PM scheduling, local device alerts, subtasks, and voice input',
-          '3-second Idea Vault with live voice harmonics, feasibility scoring, and 1-click conversion to tasks or projects',
-          'Project milestones, multi-timeframe goals, and weekday habit streak tracker',
-          'Focus Mode Pomodoro timer with distraction-lock screen',
-          'Offline-first PWA storage with automatic cloud sync and encrypted AES-GCM JSON backups',
+          'Daily work planner with Top 3 priorities, custom estimated time controls, and hourly time-blocking calendar with AM/PM precision and event locations',
+          'Smart task manager with exact scheduled perform times, local device alarm chimes and push notifications, subtasks, recurring rules, Kanban board, and voice dictation',
+          '3-second Idea Vault with live audio harmonics, feasibility and impact scoring, AI elaboration blueprints, and 1-click conversion into tracked tasks, projects, goals, or calendar blocks',
+          'Project milestones, multi-timeframe goal tracking, weekday habit streaks, and customizable workflow templates with instant revert back to your default setup',
+          'Timestamp-persistent Pomodoro Focus Mode with full-screen mobile and desktop distraction lock until the focus timer completes',
+          'Offline-first IndexedDB storage with automatic cloud synchronization, real-time offline status reassurance, and encrypted AES-GCM JSON, CSV, and ICS exports',
         ],
         areaServed: [
           {'@type': 'Country', name: 'Ghana'},
+          {'@type': 'Place', name: 'Accra, Ghana'},
+          {'@type': 'Place', name: 'Kumasi, Ghana'},
           {'@type': 'Place', name: 'West Africa'},
           {'@type': 'Place', name: 'Africa'},
           {'@type': 'Place', name: 'Worldwide'},
@@ -138,7 +151,8 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
               {'@type': 'Country', name: 'Ghana'},
               {'@type': 'Place', name: 'Worldwide'},
             ],
-            description: '168-hour full workspace trial with no credit card required',
+            description:
+              'Complete 168-hour full workspace free trial including daily planner, task alarms, Idea Vault, calendar, focus lock, habits, offline PWA mode, and 10 AI credits with zero credit card or Mobile Money details required upfront.',
           },
           {
             '@type': 'Offer',
@@ -151,7 +165,7 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
               {'@type': 'Place', name: 'Worldwide'},
             ],
             description:
-              'Monthly plan ($5/mo or $50/yr) with 25 projects, 100 monthly AI credits, and automatic GHS Paystack checkout conversion',
+              'Monthly subscription ($5/month or $50/year with 2 months free) featuring 25 active projects, 20 goals, 30 habits, 100 monthly AI credits, 50 MB cloud storage, encrypted backups, and automatic live USD-to-GHS Paystack checkout conversion for MTN Mobile Money, Telecel Cash, ATMoney, and cards.',
           },
           {
             '@type': 'Offer',
@@ -164,7 +178,7 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
               {'@type': 'Place', name: 'Worldwide'},
             ],
             description:
-              'Monthly plan ($10/mo or $100/yr) with 100 projects, 300 monthly AI credits, and priority templates',
+              'Monthly power-user subscription ($10/month or $100/year with 2 months free) featuring 100 projects, 100 goals, 100 habits, 300 monthly AI credits, 100 MB cloud storage, and priority workflow templates with default-template reset.',
           },
         ],
         aggregateRating: {
@@ -220,8 +234,10 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
       {
         '@type': 'Service',
         '@id': `${baseUrl}/#service`,
-        name: 'NexaDay Cross-Platform Daily Work & Idea Management Service',
-        serviceType: 'Personal Productivity SaaS & Offline PWA',
+        name: 'NexaDay Cross-Platform Daily Work, Task Scheduling & Idea Management Service',
+        serviceType: 'Personal Productivity SaaS & Offline Progressive Web Application',
+        description:
+          'Cloud-synced and offline-capable daily work organization, task reminders, hourly time blocking, habit building, focus lock timers, and structured idea-to-project execution across Web, Android, and iOS.',
         provider: {'@id': `${baseUrl}/#organization`},
         areaServed: [
           {'@type': 'Country', name: 'Ghana'},
@@ -267,26 +283,28 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
     path.startsWith('/onboarding')
   ) {
     return {
-      title: 'Workspace | NexaDay',
-      description: 'Private NexaDay personal productivity and Idea Vault workspace.',
-      keywords: 'NexaDay workspace',
+      title: 'Workspace | NexaDay (Nexa) Daily Work & Idea Vault',
+      description:
+        'Private NexaDay personal productivity, daily task planner, calendar, focus mode, and Idea Vault workspace.',
+      keywords: 'NexaDay workspace, Nexa private workspace',
       robots: 'noindex, nofollow',
     };
   }
 
   if (path === '/features') {
     return {
-      title: 'Features – Daily Planner, Task Manager & Idea Vault | NexaDay',
+      title:
+        'Features – All-in-One Daily Work Planner, Smart Task Alarms, Time-Blocking Calendar, Focus Lock & Idea Vault | NexaDay (Nexa)',
       description:
-        'Explore NexaDay (Nexa) features: daily time blocking, task alerts, voice capture, Idea Vault, Pomodoro focus lock, habit streaks, and offline PWA sync.',
-      keywords: `${DEFAULT_KEYWORDS}, task management features, time blocking features, idea to project workflow`,
+        'Explore every capability inside NexaDay (Nexa) by NexaFlow Technologies: daily work prioritization with Top 3 focus pins, exact AM/PM task scheduling with local alarm chimes and notifications, live voice capture with audio harmonics, 3-second Idea Vault with AI blueprint elaboration and one-click project conversion, time-blocking calendar with event locations and ICS export, full-screen Pomodoro Focus Lock for phones and desktop, weekday habit streaks, customizable templates with default restore, and offline-first IndexedDB PWA sync.',
+      keywords: `${DEFAULT_KEYWORDS}, task management features, time blocking features, idea to project workflow, focus lock timer, template restore`,
       robots: 'index, follow',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'WebPage',
-        name: 'NexaDay Features — Complete Daily Work & Idea Platform',
+        name: 'NexaDay Features — Complete Daily Work, Task Alarm, Calendar, Focus Lock & Idea Vault Platform',
         description:
-          'How NexaDay unifies task scheduling, local reminders, daily time blocking, habit tracking, focus timers, and idea execution in one offline-ready platform.',
+          'How NexaDay unifies task scheduling with AM/PM local alarms, voice capture harmonics, daily time blocking with event locations, habit tracking, mobile distraction-lock focus timers, customizable templates, and idea-to-project execution in one offline-ready platform.',
         url: `${origin}/features`,
       },
     };
@@ -294,10 +312,11 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
 
   if (path === '/pricing') {
     return {
-      title: 'Pricing – Free Trial, Plus ($5/mo) & Pro ($10/mo) | NexaDay',
+      title:
+        'Pricing – 7-Day Free Trial (No Card Required), Plus ($5/mo) & Pro ($10/mo) with Live USD to GHS Paystack Checkout | NexaDay (Nexa)',
       description:
-        'Compare NexaDay plans starting with a 7-day free trial (no card required). Affordable USD plans with automatic live GHS Paystack checkout conversion.',
-      keywords: `${DEFAULT_KEYWORDS}, productivity app pricing, daily planner free trial, affordable task manager Ghana USD GHS`,
+        'Compare NexaDay (Nexa) plans starting with an automatic 7-day (168-hour) free trial with zero credit card or Mobile Money details required upfront. Upgrade seamlessly to NexaDay Plus ($5/month or $50/year) or NexaDay Pro ($10/month or $100/year) with coupon support and automatic live USD-to-GHS conversion via Paystack for MTN Mobile Money, Telecel Cash, ATMoney, and Visa/Mastercard.',
+      keywords: `${DEFAULT_KEYWORDS}, productivity app pricing, daily planner free trial, affordable task manager Ghana USD GHS Paystack Mobile Money`,
       robots: 'index, follow',
       jsonLd: buildRootSoftwareSchema(origin),
     };
@@ -305,10 +324,11 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
 
   if (path === '/blog') {
     return {
-      title: 'Productivity Guides & Daily Work Frameworks | NexaDay Blog',
+      title:
+        'Productivity Guides, Time-Blocking Systems & Daily Work Frameworks | NexaDay (Nexa) Blog',
       description:
-        'Practical guides on time blocking, turning spontaneous ideas into projects, building daily habit streaks, and getting daily work done with NexaDay.',
-      keywords: `${DEFAULT_KEYWORDS}, daily work productivity guide, time blocking guide, how to organize daily tasks`,
+        'Practical, in-depth productivity guides on hourly time blocking, organizing daily work with Top 3 priorities, setting effective task alarms, turning spontaneous voice and text ideas into shipped projects, building unbreakable weekday habit streaks, and using Focus Lock sessions on mobile and desktop with NexaDay (Nexa).',
+      keywords: `${DEFAULT_KEYWORDS}, daily work productivity guide, time blocking guide, how to organize daily tasks, idea execution system`,
       robots: 'index, follow',
       ogType: 'article',
     };
@@ -316,40 +336,44 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
 
   if (path === '/about') {
     return {
-      title: 'About NexaDay & NexaFlow Technologies | Daily Work Platform',
+      title:
+        'About NexaDay (Nexa) & NexaFlow Technologies – Building Fast, Offline-First Daily Work Software',
       description:
-        'Learn how NexaFlow Technologies built NexaDay (Nexa) to help professionals, students, and builders turn spontaneous ideas into scheduled daily execution.',
-      keywords: `${DEFAULT_KEYWORDS}, NexaFlow Technologies, about NexaDay`,
+        'Learn why NexaFlow Technologies created NexaDay (also called Nexa): to replace scattered to-do lists, slow calendars, note apps, and forgotten ideas with one unified, offline-first Progressive Web App that helps founders, students, creators, and busy professionals organize daily work, execute projects, and protect deep focus across Web, Android, and iOS.',
+      keywords: `${DEFAULT_KEYWORDS}, NexaFlow Technologies, about NexaDay, Ghana productivity software company`,
       robots: 'index, follow',
     };
   }
 
   if (path === '/contact') {
     return {
-      title: 'Contact NexaDay & NexaFlow Technologies Support',
+      title:
+        'Contact NexaDay & NexaFlow Technologies – Sales, Institutional Rollouts & Product Support',
       description:
-        'Get in touch with NexaFlow Technologies regarding NexaDay productivity plans, team rollouts, Paystack billing, or product feedback.',
-      keywords: 'contact NexaDay, NexaFlow Technologies support, productivity app support',
+        'Reach the NexaFlow Technologies team for questions about NexaDay (Nexa) personal plans, university and team rollouts, promo coupons, Paystack USD/GHS billing, or product feedback and feature requests.',
+      keywords: `${DEFAULT_KEYWORDS}, contact NexaDay, NexaFlow Technologies support, productivity app contact`,
       robots: 'index, follow',
     };
   }
 
   if (path === '/support') {
     return {
-      title: 'Help & Support Center | NexaDay',
+      title:
+        'Help & Support Center – PWA Install Guides, Offline Sync, Task Alarms & Backups | NexaDay',
       description:
-        'Find answers on installing NexaDay on Android and iOS, offline sync, task notifications, backups, and subscription management.',
-      keywords: 'NexaDay help center, PWA install guide, offline productivity support',
+        'Step-by-step help articles for installing NexaDay on Android Chrome and iPhone iOS Safari, enabling local task alarms and push notifications, working seamlessly offline with IndexedDB auto-sync, using Focus Mode phone lock, reverting workspace templates back to default, and exporting encrypted AES-GCM backups.',
+      keywords: `${DEFAULT_KEYWORDS}, NexaDay help center, PWA install guide Android iOS, offline productivity support, task notification setup`,
       robots: 'index, follow',
     };
   }
 
   if (path === '/auth') {
     return {
-      title: 'Start Your 7-Day Free Trial or Sign In | NexaDay',
+      title:
+        'Start Your 7-Day Free Trial or Sign In – No Credit Card Required | NexaDay (Nexa)',
       description:
-        'Create your NexaDay account in seconds with zero credit card required. Organize daily tasks, schedules, habits, focus sessions, and ideas.',
-      keywords: 'NexaDay sign up, Nexa login, 7-day free trial daily planner',
+        'Create your free NexaDay (Nexa) account in seconds using email or Google sign-in with zero credit card or Mobile Money details required. Unlock 168 hours of full access to daily task planning, local alarms, hourly time blocking, live voice Idea Vault, habits, goals, and offline PWA sync.',
+      keywords: `${DEFAULT_KEYWORDS}, NexaDay sign up, Nexa login, 7-day free trial daily planner`,
       robots: 'index, follow',
     };
   }
@@ -362,18 +386,19 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
           ? 'Terms of Service'
           : 'Cancellation & Refund Policy';
     return {
-      title: `${label} | NexaDay by NexaFlow Technologies`,
-      description: `${label} for NexaDay — privacy-first personal productivity, encrypted backups, and transparent trial & subscription policies.`,
-      keywords: `NexaDay ${label.toLowerCase()}, NexaFlow Technologies policy`,
+      title: `${label} | NexaDay (Nexa) by NexaFlow Technologies`,
+      description: `Read the official ${label} for NexaDay (Nexa) by NexaFlow Technologies—covering privacy-first personal productivity data ownership, encrypted AES-GCM user backups, private journal protection from external unpaid AI models, transparent 7-day no-card trials, and straightforward subscription cancellation and refund rules.`,
+      keywords: `${DEFAULT_KEYWORDS}, NexaDay ${label.toLowerCase()}, NexaFlow Technologies policy`,
       robots: 'index, follow',
     };
   }
 
   // Default Landing Page (/)
   return {
-    title: 'NexaDay (Nexa) – Daily Planner, Task Manager & Idea Vault',
+    title:
+      'NexaDay (Nexa) – All-in-One Daily Work Planner, Smart Task Manager with Alarms, Time-Blocking Calendar, Focus Lock & Idea Vault',
     description:
-      'Plan your day, organize daily work, block focus time, track habits, and capture ideas in one offline-ready workspace. Start your 7-day free trial.',
+      'Plan your day, organize all your daily work, schedule tasks with exact AM/PM times and local alarm notifications, capture spontaneous voice or text ideas in 3 seconds inside Idea Vault, elaborate plans with AI, block hourly calendar time with event locations, build weekday habit streaks, and protect deep work with full-screen Focus Lock—all inside one ultra-fast, offline-ready Progressive Web App for Web, Android, and iPhone. Start your 7-day free trial with no card required.',
     keywords: DEFAULT_KEYWORDS,
     robots: 'index, follow',
     jsonLd: buildRootSoftwareSchema(origin),

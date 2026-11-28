@@ -27,9 +27,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'NexaDay — Productivity & Idea Vault',
+          name: 'NexaDay — All-in-One Daily Work Planner, Task Manager & Idea Vault',
           short_name: 'NexaDay',
-          description: 'Plan your day. Capture your ideas. Make things happen.',
+          description:
+            'NexaDay (Nexa) by NexaFlow Technologies is an offline-first daily work planner, smart task manager with exact AM/PM perform times and local alarms, hourly time-blocking calendar, habit streak tracker, Pomodoro Focus Lock, and 3-second Idea Vault with AI blueprint elaboration for Web, Android, and iOS.',
           theme_color: '#101828',
           background_color: '#0B1220',
           display: 'standalone',

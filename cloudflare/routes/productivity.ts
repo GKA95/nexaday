@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import type {AppliedTemplateSnapshot, UserTemplateState} from '../../shared/types.ts';
 import type {D1Database, RequestContext} from '../types.ts';
 import {trackAnalyticsEvent} from '../lib/db.ts';
 import {generateId, jsonResponse, sanitizeRichHtml} from '../lib/security.ts';
@@ -1462,16 +1463,96 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
     return jsonResponse({ok: true});
   }
 
-  // ---------- APPLY TEMPLATE ----------
-  const tplMatch = subPath.match(/^\/templates\/apply\/([^/]+)$/);
-  if (tplMatch && method === 'POST') {
-    const id = decodeURIComponent(tplMatch[1]);
-    const tpl = await db
-      .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
-      .bind(id)
-      .first<{id: string; title: string; category: string; included_in_plan: string; payload_json: string}>();
-    if (!tpl) return jsonResponse({error: 'TEMPLATE_NOT_FOUND'}, 404);
+  // ---------- TEMPLATES: APPLY, DEFAULT & REVERT ----------
+  interface CloudflareTemplateRow {
+    id: string;
+    title: string;
+    category: string;
+    included_in_plan: string;
+    payload_json: string;
+  }
 
+  const readTplState = (preferencesJson: string): UserTemplateState => {
+    let prefs: Record<string, unknown> = {};
+    try {
+      prefs = JSON.parse(preferencesJson || '{}') as Record<string, unknown>;
+    } catch {
+      prefs = {};
+    }
+    const raw = prefs.templateState as Partial<UserTemplateState> | undefined;
+    return {
+      defaultTemplateId: raw?.defaultTemplateId || 'clean',
+      defaultTemplateTitle: raw?.defaultTemplateTitle || 'Clean Default Workspace',
+      activeTemplate: raw?.activeTemplate ?? null,
+      previousTemplateId: raw?.previousTemplateId ?? null,
+      previousTemplateTitle: raw?.previousTemplateTitle ?? null,
+      appliedHistory: Array.isArray(raw?.appliedHistory) ? raw.appliedHistory : [],
+    };
+  };
+
+  const writeTplState = async (state: UserTemplateState): Promise<UserTemplateState> => {
+    const row = await db
+      .prepare('SELECT preferences_json FROM users WHERE id = ?')
+      .bind(userId)
+      .first<{preferences_json: string}>();
+    let currentPrefs: Record<string, unknown> = {};
+    try {
+      currentPrefs = JSON.parse(row?.preferences_json || '{}') as Record<string, unknown>;
+    } catch {
+      currentPrefs = {};
+    }
+    const nextPrefs = {...currentPrefs, templateState: state};
+    await db
+      .prepare('UPDATE users SET preferences_json = ?, updated_at = ? WHERE id = ?')
+      .bind(JSON.stringify(nextPrefs), new Date().toISOString(), userId)
+      .run();
+    return state;
+  };
+
+  const softDeleteTplSnapshots = async (snapshots: AppliedTemplateSnapshot[]): Promise<number> => {
+    const now = new Date().toISOString();
+    const projectIds = new Set<string>();
+    const taskIds = new Set<string>();
+    const habitIds = new Set<string>();
+    for (const snap of snapshots) {
+      for (const pid of snap.projectIds || []) projectIds.add(pid);
+      for (const tid of snap.taskIds || []) taskIds.add(tid);
+      for (const hid of snap.habitIds || []) habitIds.add(hid);
+    }
+
+    const stmts = [];
+    for (const pid of projectIds) {
+      stmts.push(
+        db
+          .prepare(
+            'UPDATE projects SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ? AND deleted_at IS NULL'
+          )
+          .bind(now, now, pid, userId)
+      );
+    }
+    for (const tid of taskIds) {
+      stmts.push(
+        db
+          .prepare(
+            'UPDATE tasks SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ? AND deleted_at IS NULL'
+          )
+          .bind(now, now, tid, userId)
+      );
+    }
+    for (const hid of habitIds) {
+      stmts.push(
+        db
+          .prepare(
+            'UPDATE habits SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ? AND deleted_at IS NULL'
+          )
+          .bind(now, now, hid, userId)
+      );
+    }
+    if (stmts.length > 0) await db.batch(stmts);
+    return projectIds.size + taskIds.size + habitIds.size;
+  };
+
+  const assertTplAccess = (tpl: CloudflareTemplateRow): Response | null => {
     const isAdmin = ctx.user!.role !== 'customer';
     const planCode = ctx.entitlement!.planCode;
     if (!isAdmin && tpl.included_in_plan === 'pro' && planCode !== 'pro') {
@@ -1483,7 +1564,12 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
         403
       );
     }
+    return null;
+  };
 
+  const applyTplPayload = async (
+    tpl: CloudflareTemplateRow
+  ): Promise<{snapshot: AppliedTemplateSnapshot; projectId: string | null}> => {
     const payload = JSON.parse(tpl.payload_json) as {
       project?: {name: string; objectives: string; milestones: Array<{title: string; completed: boolean}>};
       tasks?: Array<{title: string; priority: string; estimatedMinutes: number; category: string}>;
@@ -1491,13 +1577,17 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
     };
     const now = new Date().toISOString();
     let createdProjectId: string | null = null;
+    const projectIds: string[] = [];
+    const taskIds: string[] = [];
+    const habitIds: string[] = [];
     const stmts = [];
 
     if (payload.project) {
       if (!(await checkLimit(db, 'projects', userId, ctx.entitlement!.projectLimit))) {
-        return jsonResponse({error: 'PLAN_LIMIT_REACHED'}, 403);
+        throw Object.assign(new Error('PLAN_LIMIT_REACHED'), {status: 403, code: 'PLAN_LIMIT_REACHED'});
       }
       createdProjectId = generateId('prj');
+      projectIds.push(createdProjectId);
       const ms = (payload.project.milestones || []).map((m) => ({
         id: generateId('ms'),
         title: m.title,
@@ -1524,6 +1614,8 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
     }
 
     for (const t of payload.tasks || []) {
+      const tid = generateId('tsk');
+      taskIds.push(tid);
       stmts.push(
         db
           .prepare(
@@ -1533,7 +1625,7 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
              ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, 1, ?, ?)`
           )
           .bind(
-            generateId('tsk'),
+            tid,
             userId,
             t.title,
             t.category || tpl.category,
@@ -1549,6 +1641,8 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
 
     if ((payload.habits || []).length > 0 && (await checkLimit(db, 'habits', userId, ctx.entitlement!.habitLimit))) {
       for (const h of payload.habits || []) {
+        const hid = generateId('hab');
+        habitIds.push(hid);
         stmts.push(
           db
             .prepare(
@@ -1557,13 +1651,190 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
                  weekly_target, completed_dates_json, revision, created_at, updated_at
                ) VALUES (?, ?, ?, ?, 'daily', '[0,1,2,3,4,5,6]', 7, '[]', 1, ?, ?)`
             )
-            .bind(generateId('hab'), userId, h.title, h.category, now, now)
+            .bind(hid, userId, h.title, h.category, now, now)
         );
       }
     }
 
     if (stmts.length > 0) await db.batch(stmts);
-    return jsonResponse({ok: true, projectId: createdProjectId}, 201);
+    return {
+      projectId: createdProjectId,
+      snapshot: {
+        templateId: tpl.id,
+        title: tpl.title,
+        appliedAt: now,
+        projectIds,
+        taskIds,
+        habitIds,
+      },
+    };
+  };
+
+  if (subPath === '/templates/state' && method === 'GET') {
+    return jsonResponse({templateState: readTplState(ctx.user!.preferences_json)});
+  }
+
+  if (subPath === '/templates/default' && method === 'POST') {
+    const body = (await request.json().catch(() => ({}))) as {templateId?: string};
+    const templateId = String(body?.templateId || '').trim();
+    if (!templateId) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+
+    const currentState = readTplState(ctx.user!.preferences_json);
+    if (templateId === 'clean') {
+      const nextState: UserTemplateState = {
+        ...currentState,
+        defaultTemplateId: 'clean',
+        defaultTemplateTitle: 'Clean Default Workspace',
+      };
+      await writeTplState(nextState);
+      return jsonResponse({ok: true, templateState: nextState});
+    }
+
+    const tpl = await db
+      .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
+      .bind(templateId)
+      .first<CloudflareTemplateRow>();
+    if (!tpl) return jsonResponse({error: 'TEMPLATE_NOT_FOUND'}, 404);
+    const denied = assertTplAccess(tpl);
+    if (denied) return denied;
+
+    const nextState: UserTemplateState = {
+      ...currentState,
+      defaultTemplateId: tpl.id,
+      defaultTemplateTitle: tpl.title,
+    };
+    await writeTplState(nextState);
+    return jsonResponse({ok: true, templateState: nextState});
+  }
+
+  const tplMatch = subPath.match(/^\/templates\/apply\/([^/]+)$/);
+  if (tplMatch && method === 'POST') {
+    const id = decodeURIComponent(tplMatch[1]);
+    const tpl = await db
+      .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
+      .bind(id)
+      .first<CloudflareTemplateRow>();
+    if (!tpl) return jsonResponse({error: 'TEMPLATE_NOT_FOUND'}, 404);
+    const denied = assertTplAccess(tpl);
+    if (denied) return denied;
+
+    try {
+      const {projectId, snapshot} = await applyTplPayload(tpl);
+      const currentState = readTplState(ctx.user!.preferences_json);
+      const history = [...(currentState.appliedHistory || []), snapshot].slice(-8);
+      const nextState: UserTemplateState = {
+        ...currentState,
+        previousTemplateId: currentState.activeTemplate ? currentState.activeTemplate.templateId : 'clean',
+        previousTemplateTitle: currentState.activeTemplate
+          ? currentState.activeTemplate.title
+          : 'Clean Default Workspace',
+        activeTemplate: snapshot,
+        appliedHistory: history,
+      };
+      await writeTplState(nextState);
+      return jsonResponse({ok: true, projectId, templateState: nextState}, 201);
+    } catch (err) {
+      const status = (err as {status?: number}).status || 400;
+      const code = (err as {code?: string}).code || 'TEMPLATE_APPLY_FAILED';
+      return jsonResponse({error: code}, status);
+    }
+  }
+
+  if (subPath === '/templates/revert-default' && method === 'POST') {
+    const currentState = readTplState(ctx.user!.preferences_json);
+    const allSnapshots: AppliedTemplateSnapshot[] = [...(currentState.appliedHistory || [])];
+    if (
+      currentState.activeTemplate &&
+      !allSnapshots.some(
+        (s) =>
+          s.templateId === currentState.activeTemplate!.templateId &&
+          s.appliedAt === currentState.activeTemplate!.appliedAt
+      )
+    ) {
+      allSnapshots.push(currentState.activeTemplate);
+    }
+
+    if (currentState.defaultTemplateId === 'clean') {
+      const removedCount = await softDeleteTplSnapshots(allSnapshots);
+      const nextState: UserTemplateState = {
+        defaultTemplateId: 'clean',
+        defaultTemplateTitle: 'Clean Default Workspace',
+        activeTemplate: null,
+        previousTemplateId: null,
+        previousTemplateTitle: null,
+        appliedHistory: [],
+      };
+      await writeTplState(nextState);
+      return jsonResponse({ok: true, removedCount, templateState: nextState});
+    }
+
+    const defaultSnaps = allSnapshots.filter((s) => s.templateId === currentState.defaultTemplateId);
+    const keptDefaultSnap = defaultSnaps.length > 0 ? defaultSnaps[defaultSnaps.length - 1] : null;
+    const snapshotsToRemove = allSnapshots.filter((s) => s !== keptDefaultSnap);
+    const removedCount = await softDeleteTplSnapshots(snapshotsToRemove);
+
+    let restoredActive = keptDefaultSnap;
+    if (!restoredActive) {
+      const defaultTpl = await db
+        .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
+        .bind(currentState.defaultTemplateId)
+        .first<CloudflareTemplateRow>();
+      if (defaultTpl) {
+        const applied = await applyTplPayload(defaultTpl);
+        restoredActive = applied.snapshot;
+      }
+    }
+
+    const nextState: UserTemplateState = {
+      defaultTemplateId: restoredActive ? restoredActive.templateId : 'clean',
+      defaultTemplateTitle: restoredActive ? restoredActive.title : 'Clean Default Workspace',
+      activeTemplate: restoredActive,
+      previousTemplateId: null,
+      previousTemplateTitle: null,
+      appliedHistory: restoredActive ? [restoredActive] : [],
+    };
+    await writeTplState(nextState);
+    return jsonResponse({ok: true, removedCount, templateState: nextState});
+  }
+
+  if (subPath === '/templates/revert-previous' && method === 'POST') {
+    const currentState = readTplState(ctx.user!.preferences_json);
+    const activeSnap = currentState.activeTemplate;
+    const removedCount = activeSnap ? await softDeleteTplSnapshots([activeSnap]) : 0;
+    const remainingHistory = (currentState.appliedHistory || []).filter(
+      (s) =>
+        !activeSnap || !(s.templateId === activeSnap.templateId && s.appliedAt === activeSnap.appliedAt)
+    );
+
+    let nextActive: AppliedTemplateSnapshot | null = null;
+    if (currentState.previousTemplateId && currentState.previousTemplateId !== 'clean') {
+      const prevFromHistory = [...remainingHistory]
+        .reverse()
+        .find((s) => s.templateId === currentState.previousTemplateId);
+      if (prevFromHistory) {
+        nextActive = prevFromHistory;
+      } else {
+        const prevTpl = await db
+          .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
+          .bind(currentState.previousTemplateId)
+          .first<CloudflareTemplateRow>();
+        if (prevTpl) {
+          const applied = await applyTplPayload(prevTpl);
+          nextActive = applied.snapshot;
+          remainingHistory.push(nextActive);
+        }
+      }
+    }
+
+    const nextState: UserTemplateState = {
+      ...currentState,
+      activeTemplate: nextActive,
+      previousTemplateId: null,
+      previousTemplateTitle: null,
+      appliedHistory: remainingHistory,
+    };
+    await writeTplState(nextState);
+    return jsonResponse({ok: true, removedCount, templateState: nextState});
   }
 
   // ---------- SYNC PULL ----------

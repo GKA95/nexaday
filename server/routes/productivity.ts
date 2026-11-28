@@ -1,5 +1,6 @@
 import {Router} from 'express';
 import {z} from 'zod';
+import type {AppliedTemplateSnapshot, UserTemplateState} from '../../shared/types.ts';
 import {getDb, trackAnalyticsEvent} from '../db.ts';
 import type {AuthedRequest} from '../middleware.ts';
 import {requireAuth, requireProductivityAccess} from '../middleware.ts';
@@ -1353,31 +1354,100 @@ productivityRouter.post('/notifications/:id/read', (req: AuthedRequest, res) => 
   res.json({ok: true});
 });
 
-// ---------- APPLY TEMPLATE ----------
-productivityRouter.post('/templates/apply/:id', (req: AuthedRequest, res) => {
+// ---------- TEMPLATES: APPLY, DEFAULT & REVERT ----------
+interface TemplateDbRow {
+  id: string;
+  title: string;
+  category: string;
+  included_in_plan: string;
+  payload_json: string;
+}
+
+function readUserTemplateState(preferencesJson: string): UserTemplateState {
+  let prefs: Record<string, unknown> = {};
+  try {
+    prefs = JSON.parse(preferencesJson || '{}') as Record<string, unknown>;
+  } catch {
+    prefs = {};
+  }
+  const raw = prefs.templateState as Partial<UserTemplateState> | undefined;
+  return {
+    defaultTemplateId: raw?.defaultTemplateId || 'clean',
+    defaultTemplateTitle: raw?.defaultTemplateTitle || 'Clean Default Workspace',
+    activeTemplate: raw?.activeTemplate ?? null,
+    previousTemplateId: raw?.previousTemplateId ?? null,
+    previousTemplateTitle: raw?.previousTemplateTitle ?? null,
+    appliedHistory: Array.isArray(raw?.appliedHistory) ? raw.appliedHistory : [],
+  };
+}
+
+function writeUserTemplateState(userId: string, state: UserTemplateState): UserTemplateState {
   const db = getDb();
-  const tpl = db
-    .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
-    .get(req.params.id) as
-    | {id: string; title: string; category: string; included_in_plan: string; payload_json: string}
+  const row = db.prepare('SELECT preferences_json FROM users WHERE id = ?').get(userId) as
+    | {preferences_json: string}
     | undefined;
-  if (!tpl) return res.status(404).json({error: 'TEMPLATE_NOT_FOUND'});
-
-  const isAdmin = req.user!.role !== 'customer';
-  const planCode = req.entitlement!.planCode;
-  if (!isAdmin && tpl.included_in_plan === 'pro' && planCode !== 'pro') {
-    return res.status(403).json({
-      error: 'UPGRADE_REQUIRED',
-      message: 'This template requires NexaDay Pro.',
-    });
+  let currentPrefs: Record<string, unknown> = {};
+  try {
+    currentPrefs = JSON.parse(row?.preferences_json || '{}') as Record<string, unknown>;
+  } catch {
+    currentPrefs = {};
   }
-  if (!isAdmin && tpl.included_in_plan === 'plus' && planCode === 'trial') {
-    return res.status(403).json({
-      error: 'UPGRADE_REQUIRED',
-      message: 'This template is included in NexaDay Plus and Pro.',
-    });
+  const nextPrefs = {...currentPrefs, templateState: state};
+  db.prepare('UPDATE users SET preferences_json = ?, updated_at = ? WHERE id = ?').run(
+    JSON.stringify(nextPrefs),
+    new Date().toISOString(),
+    userId
+  );
+  return state;
+}
+
+function softDeleteTemplateSnapshots(userId: string, snapshots: AppliedTemplateSnapshot[]): number {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const projectIds = new Set<string>();
+  const taskIds = new Set<string>();
+  const habitIds = new Set<string>();
+
+  for (const snap of snapshots) {
+    for (const id of snap.projectIds || []) projectIds.add(id);
+    for (const id of snap.taskIds || []) taskIds.add(id);
+    for (const id of snap.habitIds || []) habitIds.add(id);
   }
 
+  let removedCount = 0;
+  for (const pid of projectIds) {
+    const info = db
+      .prepare(
+        'UPDATE projects SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ? AND deleted_at IS NULL'
+      )
+      .run(now, now, pid, userId);
+    removedCount += Number(info.changes || 0);
+  }
+  for (const tid of taskIds) {
+    const info = db
+      .prepare(
+        'UPDATE tasks SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ? AND deleted_at IS NULL'
+      )
+      .run(now, now, tid, userId);
+    removedCount += Number(info.changes || 0);
+  }
+  for (const hid of habitIds) {
+    const info = db
+      .prepare(
+        'UPDATE habits SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ? AND deleted_at IS NULL'
+      )
+      .run(now, now, hid, userId);
+    removedCount += Number(info.changes || 0);
+  }
+  return removedCount;
+}
+
+function applyTemplatePayload(
+  userId: string,
+  entitlement: NonNullable<AuthedRequest['entitlement']>,
+  tpl: TemplateDbRow
+): {snapshot: AppliedTemplateSnapshot; projectId: string | null} {
+  const db = getDb();
   const payload = JSON.parse(tpl.payload_json) as {
     project?: {name: string; objectives: string; milestones: Array<{title: string; completed: boolean}>};
     tasks?: Array<{title: string; priority: string; estimatedMinutes: number; category: string}>;
@@ -1385,12 +1455,16 @@ productivityRouter.post('/templates/apply/:id', (req: AuthedRequest, res) => {
   };
   const now = new Date().toISOString();
   let createdProjectId: string | null = null;
+  const projectIds: string[] = [];
+  const taskIds: string[] = [];
+  const habitIds: string[] = [];
 
   if (payload.project) {
-    if (!checkLimit('projects', req.user!.id, req.entitlement!.projectLimit)) {
-      return res.status(403).json({error: 'PLAN_LIMIT_REACHED'});
+    if (!checkLimit('projects', userId, entitlement.projectLimit)) {
+      throw Object.assign(new Error('PLAN_LIMIT_REACHED'), {statusCode: 403, code: 'PLAN_LIMIT_REACHED'});
     }
     createdProjectId = generateId('prj');
+    projectIds.push(createdProjectId);
     const ms = (payload.project.milestones || []).map((m) => ({
       id: generateId('ms'),
       title: m.title,
@@ -1403,7 +1477,7 @@ productivityRouter.post('/templates/apply/:id', (req: AuthedRequest, res) => {
       ) VALUES (?, ?, ?, ?, 'active', ?, 1, ?, ?)
     `).run(
       createdProjectId,
-      req.user!.id,
+      userId,
       payload.project.name,
       payload.project.objectives,
       JSON.stringify(ms),
@@ -1413,14 +1487,16 @@ productivityRouter.post('/templates/apply/:id', (req: AuthedRequest, res) => {
   }
 
   for (const t of payload.tasks || []) {
+    const tid = generateId('tsk');
+    taskIds.push(tid);
     db.prepare(`
       INSERT INTO tasks (
         id, user_id, title, category, priority, status, due_date, estimated_minutes,
         linked_project_id, revision, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, 1, ?, ?)
     `).run(
-      generateId('tsk'),
-      req.user!.id,
+      tid,
+      userId,
       t.title,
       t.category || tpl.category,
       t.priority || 'medium',
@@ -1433,17 +1509,221 @@ productivityRouter.post('/templates/apply/:id', (req: AuthedRequest, res) => {
   }
 
   for (const h of payload.habits || []) {
-    if (checkLimit('habits', req.user!.id, req.entitlement!.habitLimit)) {
+    if (checkLimit('habits', userId, entitlement.habitLimit)) {
+      const hid = generateId('hab');
+      habitIds.push(hid);
       db.prepare(`
         INSERT INTO habits (
           id, user_id, title, category, schedule_type, scheduled_days_json,
           weekly_target, completed_dates_json, revision, created_at, updated_at
         ) VALUES (?, ?, ?, ?, 'daily', '[0,1,2,3,4,5,6]', 7, '[]', 1, ?, ?)
-      `).run(generateId('hab'), req.user!.id, h.title, h.category, now, now);
+      `).run(hid, userId, h.title, h.category, now, now);
     }
   }
 
-  res.status(201).json({ok: true, projectId: createdProjectId});
+  return {
+    projectId: createdProjectId,
+    snapshot: {
+      templateId: tpl.id,
+      title: tpl.title,
+      appliedAt: now,
+      projectIds,
+      taskIds,
+      habitIds,
+    },
+  };
+}
+
+function assertTemplateAccessible(
+  userRole: string,
+  planCode: string,
+  tpl: TemplateDbRow
+): {error: string; message: string} | null {
+  const isAdmin = userRole !== 'customer';
+  if (!isAdmin && tpl.included_in_plan === 'pro' && planCode !== 'pro') {
+    return {
+      error: 'UPGRADE_REQUIRED',
+      message: 'This template requires NexaDay Pro.',
+    };
+  }
+  if (!isAdmin && tpl.included_in_plan === 'plus' && planCode === 'trial') {
+    return {
+      error: 'UPGRADE_REQUIRED',
+      message: 'This template is included in NexaDay Plus and Pro.',
+    };
+  }
+  return null;
+}
+
+productivityRouter.get('/templates/state', (req: AuthedRequest, res) => {
+  const state = readUserTemplateState(req.user!.preferences_json);
+  res.json({templateState: state});
+});
+
+productivityRouter.post('/templates/default', (req: AuthedRequest, res) => {
+  const parsed = z.object({templateId: z.string().min(1).max(100)}).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+  const {templateId} = parsed.data;
+  const currentState = readUserTemplateState(req.user!.preferences_json);
+
+  if (templateId === 'clean') {
+    const nextState: UserTemplateState = {
+      ...currentState,
+      defaultTemplateId: 'clean',
+      defaultTemplateTitle: 'Clean Default Workspace',
+    };
+    writeUserTemplateState(req.user!.id, nextState);
+    return res.json({ok: true, templateState: nextState});
+  }
+
+  const db = getDb();
+  const tpl = db
+    .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
+    .get(templateId) as TemplateDbRow | undefined;
+  if (!tpl) return res.status(404).json({error: 'TEMPLATE_NOT_FOUND'});
+
+  const denied = assertTemplateAccessible(req.user!.role, req.entitlement!.planCode, tpl);
+  if (denied) return res.status(403).json(denied);
+
+  const nextState: UserTemplateState = {
+    ...currentState,
+    defaultTemplateId: tpl.id,
+    defaultTemplateTitle: tpl.title,
+  };
+  writeUserTemplateState(req.user!.id, nextState);
+  return res.json({ok: true, templateState: nextState});
+});
+
+productivityRouter.post('/templates/apply/:id', (req: AuthedRequest, res) => {
+  const db = getDb();
+  const tpl = db
+    .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
+    .get(req.params.id) as TemplateDbRow | undefined;
+  if (!tpl) return res.status(404).json({error: 'TEMPLATE_NOT_FOUND'});
+
+  const denied = assertTemplateAccessible(req.user!.role, req.entitlement!.planCode, tpl);
+  if (denied) return res.status(403).json(denied);
+
+  try {
+    const {projectId, snapshot} = applyTemplatePayload(req.user!.id, req.entitlement!, tpl);
+    const currentState = readUserTemplateState(req.user!.preferences_json);
+    const history = [...(currentState.appliedHistory || []), snapshot].slice(-8);
+    const nextState: UserTemplateState = {
+      ...currentState,
+      previousTemplateId: currentState.activeTemplate ? currentState.activeTemplate.templateId : 'clean',
+      previousTemplateTitle: currentState.activeTemplate
+        ? currentState.activeTemplate.title
+        : 'Clean Default Workspace',
+      activeTemplate: snapshot,
+      appliedHistory: history,
+    };
+    writeUserTemplateState(req.user!.id, nextState);
+    return res.status(201).json({ok: true, projectId, templateState: nextState});
+  } catch (err) {
+    const status = (err as {statusCode?: number}).statusCode || 400;
+    const code = (err as {code?: string}).code || 'TEMPLATE_APPLY_FAILED';
+    return res.status(status).json({error: code});
+  }
+});
+
+productivityRouter.post('/templates/revert-default', (req: AuthedRequest, res) => {
+  const db = getDb();
+  const currentState = readUserTemplateState(req.user!.preferences_json);
+  const allSnapshots: AppliedTemplateSnapshot[] = [...(currentState.appliedHistory || [])];
+  if (
+    currentState.activeTemplate &&
+    !allSnapshots.some(
+      (s) =>
+        s.templateId === currentState.activeTemplate!.templateId &&
+        s.appliedAt === currentState.activeTemplate!.appliedAt
+    )
+  ) {
+    allSnapshots.push(currentState.activeTemplate);
+  }
+
+  if (currentState.defaultTemplateId === 'clean') {
+    const removedCount = softDeleteTemplateSnapshots(req.user!.id, allSnapshots);
+    const nextState: UserTemplateState = {
+      defaultTemplateId: 'clean',
+      defaultTemplateTitle: 'Clean Default Workspace',
+      activeTemplate: null,
+      previousTemplateId: null,
+      previousTemplateTitle: null,
+      appliedHistory: [],
+    };
+    writeUserTemplateState(req.user!.id, nextState);
+    return res.json({ok: true, removedCount, templateState: nextState});
+  }
+
+  // Keep the most recent matching snapshot of the default template if intact, otherwise re-apply it
+  const defaultSnaps = allSnapshots.filter((s) => s.templateId === currentState.defaultTemplateId);
+  const keptDefaultSnap = defaultSnaps.length > 0 ? defaultSnaps[defaultSnaps.length - 1] : null;
+  const snapshotsToRemove = allSnapshots.filter((s) => s !== keptDefaultSnap);
+  const removedCount = softDeleteTemplateSnapshots(req.user!.id, snapshotsToRemove);
+
+  let restoredActive = keptDefaultSnap;
+  if (!restoredActive) {
+    const defaultTpl = db
+      .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
+      .get(currentState.defaultTemplateId) as TemplateDbRow | undefined;
+    if (defaultTpl) {
+      const applied = applyTemplatePayload(req.user!.id, req.entitlement!, defaultTpl);
+      restoredActive = applied.snapshot;
+    }
+  }
+
+  const nextState: UserTemplateState = {
+    defaultTemplateId: restoredActive ? restoredActive.templateId : 'clean',
+    defaultTemplateTitle: restoredActive ? restoredActive.title : 'Clean Default Workspace',
+    activeTemplate: restoredActive,
+    previousTemplateId: null,
+    previousTemplateTitle: null,
+    appliedHistory: restoredActive ? [restoredActive] : [],
+  };
+  writeUserTemplateState(req.user!.id, nextState);
+  return res.json({ok: true, removedCount, templateState: nextState});
+});
+
+productivityRouter.post('/templates/revert-previous', (req: AuthedRequest, res) => {
+  const db = getDb();
+  const currentState = readUserTemplateState(req.user!.preferences_json);
+  const activeSnap = currentState.activeTemplate;
+  const removedCount = activeSnap ? softDeleteTemplateSnapshots(req.user!.id, [activeSnap]) : 0;
+
+  const remainingHistory = (currentState.appliedHistory || []).filter(
+    (s) =>
+      !activeSnap || !(s.templateId === activeSnap.templateId && s.appliedAt === activeSnap.appliedAt)
+  );
+
+  let nextActive: AppliedTemplateSnapshot | null = null;
+  if (currentState.previousTemplateId && currentState.previousTemplateId !== 'clean') {
+    const prevFromHistory = [...remainingHistory]
+      .reverse()
+      .find((s) => s.templateId === currentState.previousTemplateId);
+    if (prevFromHistory) {
+      nextActive = prevFromHistory;
+    } else {
+      const prevTpl = db
+        .prepare('SELECT * FROM templates WHERE id = ? AND is_published = 1')
+        .get(currentState.previousTemplateId) as TemplateDbRow | undefined;
+      if (prevTpl) {
+        const applied = applyTemplatePayload(req.user!.id, req.entitlement!, prevTpl);
+        nextActive = applied.snapshot;
+        remainingHistory.push(nextActive);
+      }
+    }
+  }
+
+  const nextState: UserTemplateState = {
+    ...currentState,
+    activeTemplate: nextActive,
+    previousTemplateId: null,
+    previousTemplateTitle: null,
+    appliedHistory: remainingHistory,
+  };
+  writeUserTemplateState(req.user!.id, nextState);
+  return res.json({ok: true, removedCount, templateState: nextState});
 });
 
 // ---------- CLOUD SYNC PULL ----------

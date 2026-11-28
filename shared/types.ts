@@ -378,3 +378,37 @@ export const DEFAULT_IDEA_STAGES: IdeaStage[] = [
   'Implemented',
   'Archived',
 ];
+
+export interface AppliedTemplateSnapshot {
+  templateId: string;
+  title: string;
+  appliedAt: string;
+  projectIds: string[];
+  taskIds: string[];
+  habitIds: string[];
+}
+
+export interface UserTemplateState {
+  defaultTemplateId: string; // 'clean' or published template ID
+  defaultTemplateTitle: string;
+  activeTemplate: AppliedTemplateSnapshot | null;
+  previousTemplateId: string | null;
+  previousTemplateTitle: string | null;
+  appliedHistory?: AppliedTemplateSnapshot[];
+}
+
+export interface CouponRecord {
+  id: string;
+  code: string;
+  discount_type: 'percent' | 'fixed_usd_cents';
+  discount_value: number;
+  plan_restriction: 'plus' | 'pro' | null;
+  first_payment_only: number;
+  max_redemptions: number | null;
+  redemption_count: number;
+  per_user_limit: number;
+  expires_at: string | null;
+  is_active: number;
+  created_at: string;
+}
+

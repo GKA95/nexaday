@@ -794,20 +794,31 @@ describe('Local Task Notifications Scheduler & Voice Harmonics', () => {
 });
 
 describe('SEO & Generative Engine Optimization (GEO) Metadata', () => {
-  it('generates indexable metadata and SoftwareApplication/FAQPage schema for public routes and noindex for private workspace routes', async () => {
+  it('generates unrestricted, indexable metadata and SoftwareApplication/FAQPage schema for public routes and noindex for private workspace routes', async () => {
     const {resolveRouteSeo} = await import('../src/lib/seoConfig.ts');
 
     const home = resolveRouteSeo('/', 'https://nexaday.app');
     expect(home.robots).toBe('index, follow');
     expect(home.title).toContain('NexaDay');
     expect(home.title).toContain('Nexa');
-    expect(home.description.length).toBeGreaterThanOrEqual(110);
-    expect(home.description.length).toBeLessThanOrEqual(170);
+    expect(home.description.length).toBeGreaterThan(220);
+    expect(home.description).toContain('Idea Vault');
+    expect(home.description).toContain('Focus Lock');
+
+    const features = resolveRouteSeo('/features', 'https://nexaday.app');
+    expect(features.robots).toBe('index, follow');
+    expect(features.description.length).toBeGreaterThan(220);
+
+    const pricing = resolveRouteSeo('/pricing', 'https://nexaday.app');
+    expect(pricing.robots).toBe('index, follow');
+    expect(pricing.description.length).toBeGreaterThan(200);
+
     const graph = (home.jsonLd?.['@graph'] as Array<Record<string, unknown>>) || [];
     const softwareNode = graph.find((n) => n['@type'] === 'SoftwareApplication') as
       | Record<string, unknown>
       | undefined;
     expect(Boolean(softwareNode)).toBe(true);
+    expect(String(softwareNode?.description || '').length).toBeGreaterThan(220);
     expect((softwareNode?.aggregateRating as Record<string, unknown>)?.ratingValue).toBe('4.9');
     expect(Array.isArray(softwareNode?.review) && softwareNode.review.length).toBeGreaterThanOrEqual(3);
     expect(Array.isArray(softwareNode?.areaServed) && softwareNode.areaServed.length).toBeGreaterThanOrEqual(4);
@@ -821,6 +832,291 @@ describe('SEO & Generative Engine Optimization (GEO) Metadata', () => {
     expect(admin.robots).toBe('noindex, nofollow');
   });
 });
+
+describe('Template Default Selection & Revert Flow', () => {
+  it('allows applying templates, preserving manual tasks, setting a default template, and reverting back to default or previous', async () => {
+    const express = (await import('express')).default;
+    const {productivityRouter} = await import('../server/routes/productivity.ts');
+    const {getDb} = await import('../server/db.ts');
+    const {ensureInitialTrialForUser} = await import('../server/entitlements.ts');
+    const {generateId, generateToken, sha256Hex} = await import('../server/security.ts');
+
+    const db = getDb();
+    const userId = generateId('adm');
+    const token = generateToken(24);
+    const nowIso = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO users (id, email, normalized_email, display_name, role, preferences_json, created_at, updated_at)
+      VALUES (?, ?, ?, 'Template Tester', 'super_admin', '{"adminPlanCode":"pro"}', ?, ?)
+    `).run(userId, `tpl-${userId}@example.com`, `tpl-${userId}@example.com`, nowIso, nowIso);
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+    ensureInitialTrialForUser(userRow);
+
+    db.prepare(`
+      INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      generateId('ses'),
+      userId,
+      sha256Hex(token),
+      new Date(Date.now() + 86_400_000).toISOString(),
+      nowIso
+    );
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/productivity', productivityRouter);
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const port = (server.address() as import('node:net').AddressInfo).port;
+      const base = `http://127.0.0.1:${port}`;
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'NexaDay-SPA',
+        Authorization: `Bearer ${token}`,
+      };
+
+      // 1. User creates a manual task before applying any template
+      const manualRes = await fetch(`${base}/api/productivity/tasks`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({title: 'Manual Personal Task Keep Me'}),
+      });
+      expect(manualRes.status).toBe(201);
+
+      // 2. Apply starter template tpl_daily_exec and set it as saved default
+      const apply1 = await fetch(`${base}/api/productivity/templates/apply/tpl_daily_exec`, {
+        method: 'POST',
+        headers,
+      });
+      expect(apply1.status).toBe(201);
+      const apply1Json = (await apply1.json()) as any;
+      expect(apply1Json.templateState.activeTemplate.templateId).toBe('tpl_daily_exec');
+      expect(apply1Json.templateState.previousTemplateId).toBe('clean');
+
+      const setDef = await fetch(`${base}/api/productivity/templates/default`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({templateId: 'tpl_daily_exec'}),
+      });
+      expect(setDef.status).toBe(200);
+
+      // 3. Apply a second template (tpl_startup_launch) -> creates a project & startup tasks
+      const apply2 = await fetch(`${base}/api/productivity/templates/apply/tpl_startup_launch`, {
+        method: 'POST',
+        headers,
+      });
+      expect(apply2.status).toBe(201);
+      const apply2Json = (await apply2.json()) as any;
+      expect(apply2Json.templateState.activeTemplate.templateId).toBe('tpl_startup_launch');
+      expect(apply2Json.templateState.previousTemplateId).toBe('tpl_daily_exec');
+
+      // 4. User doesn't like tpl_startup_launch -> reverts back to saved default (tpl_daily_exec)
+      const revertDef = await fetch(`${base}/api/productivity/templates/revert-default`, {
+        method: 'POST',
+        headers,
+      });
+      expect(revertDef.status).toBe(200);
+      const revertDefJson = (await revertDef.json()) as any;
+      expect(revertDefJson.templateState.activeTemplate.templateId).toBe('tpl_daily_exec');
+      expect(revertDefJson.removedCount).toBeGreaterThanOrEqual(4); // 1 project + 3 startup tasks removed
+
+      // Verify manual task is preserved while startup project was removed
+      const tasksRes = await fetch(`${base}/api/productivity/tasks`, {headers});
+      const tasksData = (await tasksRes.json()) as {tasks: Array<{title: string}>};
+      expect(tasksData.tasks.some((t) => t.title === 'Manual Personal Task Keep Me')).toBe(true);
+      expect(
+        tasksData.tasks.some((t) => t.title === 'Draft 5 non-leading discovery interview questions')
+      ).toBe(false);
+
+      const projectsRes = await fetch(`${base}/api/productivity/projects`, {headers});
+      const projectsData = (await projectsRes.json()) as {projects: Array<{name: string}>};
+      expect(projectsData.projects).toHaveLength(0);
+
+      // 5. Switch default back to Clean Workspace and revert-default -> removes remaining template items
+      await fetch(`${base}/api/productivity/templates/default`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({templateId: 'clean'}),
+      });
+      const revertClean = await fetch(`${base}/api/productivity/templates/revert-default`, {
+        method: 'POST',
+        headers,
+      });
+      expect(revertClean.status).toBe(200);
+      const revertCleanJson = (await revertClean.json()) as any;
+      expect(revertCleanJson.templateState.activeTemplate).toBeNull();
+      expect(revertCleanJson.templateState.defaultTemplateId).toBe('clean');
+
+      // Manual task is STILL preserved!
+      const finalTasksRes = await fetch(`${base}/api/productivity/tasks`, {headers});
+      const finalTasksData = (await finalTasksRes.json()) as {tasks: Array<{title: string}>};
+      expect(finalTasksData.tasks.map((t) => t.title)).toEqual(['Manual Personal Task Keep Me']);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Admin Coupon Management (Create, Stop, Edit, Delete)', () => {
+  it('supports creating, stopping, editing, resuming, and deleting coupons with checkout enforcement', async () => {
+    const express = (await import('express')).default;
+    const {adminRouter} = await import('../server/routes/admin.ts');
+    const {getDb} = await import('../server/db.ts');
+    const {createPaymentQuotation} = await import('../server/billing.ts');
+    const {generateId, generateToken, sha256Hex} = await import('../server/security.ts');
+
+    const db = getDb();
+    const adminId = generateId('adm');
+    const custId = generateId('usr');
+    const adminToken = generateToken(24);
+    const nowIso = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO users (id, email, normalized_email, display_name, role, created_at, updated_at)
+      VALUES (?, ?, ?, 'Coupon Admin', 'super_admin', ?, ?)
+    `).run(adminId, `cpnadm-${adminId}@example.com`, `cpnadm-${adminId}@example.com`, nowIso, nowIso);
+    db.prepare(`
+      INSERT INTO users (id, email, normalized_email, display_name, role, created_at, updated_at)
+      VALUES (?, ?, ?, 'Coupon Buyer', 'customer', ?, ?)
+    `).run(custId, `cpnbuy-${custId}@example.com`, `cpnbuy-${custId}@example.com`, nowIso, nowIso);
+
+    db.prepare(`
+      INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      generateId('ses'),
+      adminId,
+      sha256Hex(adminToken),
+      new Date(Date.now() + 86_400_000).toISOString(),
+      nowIso
+    );
+
+    // Ensure an approved exchange rate exists for checkout quotation verification
+    db.prepare(`
+      INSERT INTO exchange_rates (id, base_currency, target_currency, rate, provider, fetched_at, is_override, status)
+      VALUES (?, 'USD', 'GHS', 15.0, 'test_seed', ?, 0, 'active')
+    `).run(generateId('fx'), nowIso);
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/admin', adminRouter);
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const port = (server.address() as import('node:net').AddressInfo).port;
+      const base = `http://127.0.0.1:${port}`;
+      const headers = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'NexaDay-SPA',
+        Authorization: `Bearer ${adminToken}`,
+      };
+
+      // 1. Create coupon
+      const createRes = await fetch(`${base}/api/admin/coupons`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          code: 'SAVE25',
+          discountType: 'percent',
+          discountValue: 25,
+          maxRedemptions: 10,
+          perUserLimit: 2,
+        }),
+      });
+      expect(createRes.status).toBe(201);
+      const createdJson = (await createRes.json()) as {id: string; coupon: {code: string; is_active: number}};
+      const couponId = createdJson.id;
+      expect(createdJson.coupon.code).toBe('SAVE25');
+      expect(createdJson.coupon.is_active).toBe(1);
+
+      // 2. Duplicate code returns 409
+      const dupRes = await fetch(`${base}/api/admin/coupons`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({code: 'SAVE25', discountType: 'percent', discountValue: 10}),
+      });
+      expect(dupRes.status).toBe(409);
+
+      // 3. Stop / pause coupon -> checkout rejects SAVE25 immediately
+      const stopRes = await fetch(`${base}/api/admin/coupons/${couponId}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({isActive: false}),
+      });
+      expect(stopRes.status).toBe(200);
+      const stoppedJson = (await stopRes.json()) as {coupon: {is_active: number}};
+      expect(stoppedJson.coupon.is_active).toBe(0);
+
+      await expect(
+        createPaymentQuotation({
+          userId: custId,
+          planCode: 'plus',
+          billingInterval: 'monthly',
+          couponCode: 'SAVE25',
+        })
+      ).rejects.toThrow(/invalid or inactive/i);
+
+      // 4. Edit & reactivate coupon -> checkout applies updated 30% discount on Pro
+      const editRes = await fetch(`${base}/api/admin/coupons/${couponId}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          code: 'PRO30',
+          discountValue: 30,
+          planRestriction: 'pro',
+          isActive: true,
+        }),
+      });
+      expect(editRes.status).toBe(200);
+      const editedJson = (await editRes.json()) as {
+        coupon: {code: string; discount_value: number; plan_restriction: string; is_active: number};
+      };
+      expect(editedJson.coupon.code).toBe('PRO30');
+      expect(editedJson.coupon.discount_value).toBe(30);
+      expect(editedJson.coupon.plan_restriction).toBe('pro');
+      expect(editedJson.coupon.is_active).toBe(1);
+
+      const quote = await createPaymentQuotation({
+        userId: custId,
+        planCode: 'pro',
+        billingInterval: 'monthly',
+        couponCode: 'PRO30',
+      });
+      expect(quote.usdBaseCents).toBe(1000);
+      expect(quote.usdDiscountCents).toBe(300);
+      expect(quote.finalUsdCents).toBe(700);
+
+      // 5. Delete coupon -> removed from listing and 404 on retry
+      const delRes = await fetch(`${base}/api/admin/coupons/${couponId}`, {
+        method: 'DELETE',
+        headers,
+      });
+      expect(delRes.status).toBe(200);
+
+      const listRes = await fetch(`${base}/api/admin/coupons`, {headers});
+      const listJson = (await listRes.json()) as {coupons: Array<{id: string}>};
+      expect(listJson.coupons.some((c) => c.id === couponId)).toBe(false);
+
+      const delAgain = await fetch(`${base}/api/admin/coupons/${couponId}`, {
+        method: 'DELETE',
+        headers,
+      });
+      expect(delAgain.status).toBe(404);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
 
 
 

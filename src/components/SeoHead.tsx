@@ -30,17 +30,17 @@ export const SeoHead: React.FC = () => {
     const origin = window.location.origin;
     const canonicalUrl = `${origin}${pathname === '/' ? '/' : pathname}`;
     const meta = resolveRouteSeo(pathname, origin);
+    const robotsValue =
+      meta.robots === 'index, follow'
+        ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+        : 'noindex, nofollow';
 
     document.title = meta.title;
     upsertMeta('name', 'description', meta.description);
     upsertMeta('name', 'keywords', meta.keywords);
-    upsertMeta(
-      'name',
-      'robots',
-      meta.robots === 'index, follow'
-        ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
-        : 'noindex, nofollow'
-    );
+    upsertMeta('name', 'robots', robotsValue);
+    upsertMeta('name', 'googlebot', robotsValue);
+    upsertMeta('name', 'bingbot', robotsValue);
 
     upsertLink('canonical', canonicalUrl);
 
