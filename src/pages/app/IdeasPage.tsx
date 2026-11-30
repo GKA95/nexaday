@@ -22,6 +22,11 @@ import {
   VoiceTriggerButton,
 } from '../../components/VoiceHarmonicsVisualizer';
 import {apiFetch} from '../../lib/api';
+import {
+  createIdeaOfflineFirst,
+  deleteIdeaOfflineFirst,
+  updateIdeaOfflineFirst,
+} from '../../lib/productivitySync';
 import {useAppStore} from '../../store/useAppStore';
 
 interface AiElaborationResponse {
@@ -77,7 +82,7 @@ function buildLocalStructuredOutline(idea: IdeaRecord): Partial<IdeaRecord> {
 }
 
 export const IdeasPage: React.FC = () => {
-  const {ideas, upsertIdeaLocal, removeIdeaLocal, refreshWorkspaceData, showToast} = useAppStore();
+  const {ideas, refreshWorkspaceData, showToast} = useAppStore();
   const navigate = useNavigate();
 
   const [view, setView] = useState<'list' | 'kanban' | 'timeline'>('list');
@@ -118,16 +123,16 @@ export const IdeasPage: React.FC = () => {
     if (!rawText.trim() || saving) return;
     setSaving(true);
     try {
-      const res = await apiFetch<{idea: IdeaRecord}>('/api/productivity/ideas', {
-        method: 'POST',
-        body: JSON.stringify({
-          rawText: rawText.trim(),
-          category: quickCategory,
-        }),
+      const {queued} = await createIdeaOfflineFirst({
+        rawText: rawText.trim(),
+        category: quickCategory,
       });
-      if (res.idea) upsertIdeaLocal(res.idea);
       setRawText('');
-      showToast('Idea captured in Idea Vault');
+      showToast(
+        queued
+          ? 'Idea saved offline · queued for background sync'
+          : 'Idea captured in Idea Vault'
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to capture idea');
     } finally {
@@ -141,42 +146,12 @@ export const IdeasPage: React.FC = () => {
   });
 
   const persistIdeaPatch = async (idea: IdeaRecord): Promise<IdeaRecord> => {
-    upsertIdeaLocal(idea);
     try {
-      const res = await apiFetch<{idea: IdeaRecord}>(`/api/productivity/ideas/${idea.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          title: idea.title,
-          rawText: idea.rawText,
-          description: idea.description,
-          problemIdentified: idea.problemIdentified,
-          proposedSolution: idea.proposedSolution,
-          targetAudience: idea.targetAudience,
-          category: idea.category,
-          stage: idea.stage,
-          importanceScore: idea.importanceScore,
-          feasibilityScore: idea.feasibilityScore,
-          uniquenessScore: idea.uniquenessScore,
-          impactScore: idea.impactScore,
-          interestScore: idea.interestScore,
-          estimatedCost: idea.estimatedCost,
-          potentialRevenue: idea.potentialRevenue,
-          requiredResources: idea.requiredResources,
-          challenges: idea.challenges,
-          researchNotes: idea.researchNotes,
-          implementationSteps: idea.implementationSteps,
-          isFavorite: idea.isFavorite,
-          isPinned: idea.isPinned,
-        }),
-      });
-      if (res.idea) {
-        upsertIdeaLocal(res.idea);
-        return res.idea;
-      }
+      const res = await updateIdeaOfflineFirst(idea);
+      return res.idea;
     } catch {
-      // already saved optimistically locally
+      return idea;
     }
-    return idea;
   };
 
   const saveSelectedIdea = async () => {
@@ -275,10 +250,9 @@ export const IdeasPage: React.FC = () => {
   };
 
   const deleteIdea = (id: string) => {
-    removeIdeaLocal(id);
     if (selected?.id === id) setSelected(null);
     showToast('Idea removed');
-    apiFetch(`/api/productivity/ideas/${id}`, {method: 'DELETE'}).catch(() => {});
+    void deleteIdeaOfflineFirst(id).catch(() => {});
   };
 
   return (

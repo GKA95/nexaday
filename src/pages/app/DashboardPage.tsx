@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import type {DailyFocusHistoryItem, DailyFocusRecord} from '../../../shared/types';
 import {apiFetch} from '../../lib/api';
+import {
+  createIdeaOfflineFirst,
+  updateHabitOfflineFirst,
+  updateTaskOfflineFirst,
+} from '../../lib/productivitySync';
 import {useAppStore} from '../../store/useAppStore';
 import {StaggerGroup, StaggerItem} from '../../components/MotionPrimitives';
 
@@ -156,12 +161,16 @@ export const DashboardPage: React.FC = () => {
 
   const toggleTaskDone = async (taskId: string, currentStatus: string) => {
     const nextStatus = currentStatus === 'completed' ? 'pending' : 'completed';
-    await apiFetch(`/api/productivity/tasks/${taskId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({status: nextStatus}),
-    });
-    await refreshWorkspaceData();
-    showToast(nextStatus === 'completed' ? 'Task completed' : 'Task reopened');
+    const {queued} = await updateTaskOfflineFirst(taskId, {status: nextStatus});
+    showToast(
+      queued
+        ? nextStatus === 'completed'
+          ? 'Task completed offline · queued for sync'
+          : 'Task reopened offline · queued for sync'
+        : nextStatus === 'completed'
+          ? 'Task completed'
+          : 'Task reopened'
+    );
   };
 
   const toggleHabitToday = async (habitId: string, completedDates: string[]) => {
@@ -169,11 +178,7 @@ export const DashboardPage: React.FC = () => {
     const next = exists
       ? completedDates.filter((d) => d !== todayStr)
       : [...completedDates, todayStr];
-    await apiFetch(`/api/productivity/habits/${habitId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({completedDates: next}),
-    });
-    await refreshWorkspaceData();
+    await updateHabitOfflineFirst(habitId, {completedDates: next});
   };
 
   const rawDailyFocus = user?.preferences?.dailyFocus as DailyFocusRecord | null | undefined;
@@ -263,13 +268,16 @@ export const DashboardPage: React.FC = () => {
     if (!quickIdea.trim()) return;
     setSavingIdea(true);
     try {
-      await apiFetch('/api/productivity/ideas', {
-        method: 'POST',
-        body: JSON.stringify({rawText: quickIdea.trim(), category: 'Business'}),
+      const {queued} = await createIdeaOfflineFirst({
+        rawText: quickIdea.trim(),
+        category: 'Business',
       });
       setQuickIdea('');
-      await refreshWorkspaceData();
-      showToast('Idea captured in Idea Vault');
+      showToast(
+        queued
+          ? 'Idea saved offline · queued for background sync'
+          : 'Idea captured in Idea Vault'
+      );
     } finally {
       setSavingIdea(false);
     }

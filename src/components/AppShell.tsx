@@ -48,6 +48,7 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
     isDark,
     toggleTheme,
     syncing,
+    pendingSyncCount,
     lastSyncAt,
     refreshWorkspaceData,
     toastMessage,
@@ -313,10 +314,14 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
               aria-live="polite"
               title={
                 !isOnline
-                  ? 'Offline mode — changes are saved locally on this device and will sync automatically when reconnected'
+                  ? pendingSyncCount > 0
+                    ? `Offline mode — ${pendingSyncCount} ${pendingSyncCount === 1 ? 'change' : 'changes'} queued in IndexedDB for Background Sync`
+                    : 'Offline mode — changes are saved locally on this device and will sync automatically when reconnected'
                   : syncing
                     ? 'Syncing workspace with cloud...'
-                    : `Online${swReady ? ' · Offline cache ready' : ''}${lastSyncAt ? ` · Last synced ${new Date(lastSyncAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : ''}`
+                    : pendingSyncCount > 0
+                      ? `${pendingSyncCount} ${pendingSyncCount === 1 ? 'change' : 'changes'} pending background sync`
+                      : `Online${swReady ? ' · Offline cache ready' : ''}${lastSyncAt ? ` · Last synced ${new Date(lastSyncAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}` : ''}`
               }
               className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium select-none transition-colors ${
                 !isOnline
@@ -330,12 +335,20 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
                 <span
                   aria-hidden="true"
                   className={`w-2 h-2 rounded-full shrink-0 ${
-                    syncing ? 'bg-[#2563EB] animate-pulse' : 'bg-[#16A34A]'
+                    syncing || pendingSyncCount > 0 ? 'bg-[#2563EB] animate-pulse' : 'bg-[#16A34A]'
                   }`}
                 />
               )}
               <span className={!isOnline ? 'inline whitespace-nowrap' : 'hidden sm:inline whitespace-nowrap'}>
-                {!isOnline ? 'Offline · Saved' : syncing ? 'Syncing' : 'Synced'}
+                {!isOnline
+                  ? pendingSyncCount > 0
+                    ? `Offline · ${pendingSyncCount} queued`
+                    : 'Offline · Saved'
+                  : syncing
+                    ? 'Syncing'
+                    : pendingSyncCount > 0
+                      ? `Syncing (${pendingSyncCount})`
+                      : 'Synced'}
               </span>
             </div>
 

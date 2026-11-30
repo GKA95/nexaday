@@ -28,7 +28,7 @@ function checkLimit(
 
 // ---------- TASKS ----------
 const taskSchema = z.object({
-  id: z.string().optional(),
+  id: z.string().regex(/^[a-zA-Z0-9_-]{4,64}$/).optional(),
   title: z.string().min(1).max(240),
   description: z.string().max(5000).optional().default(''),
   category: z.string().max(80).optional().default('General'),
@@ -77,6 +77,14 @@ productivityRouter.post('/tasks', (req: AuthedRequest, res) => {
   const db = getDb();
   const d = parsed.data;
   const id = d.id || generateId('tsk');
+  if (d.id) {
+    const existing = db
+      .prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?')
+      .get(id, req.user!.id) as Record<string, unknown> | undefined;
+    if (existing) {
+      return res.status(200).json({task: mapTaskRow(existing)});
+    }
+  }
   const now = new Date().toISOString();
   const completedAt = d.status === 'completed' ? now : null;
 
@@ -243,7 +251,7 @@ productivityRouter.delete('/tasks/:id', (req: AuthedRequest, res) => {
 
 // ---------- IDEAS (SIGNATURE IDEA VAULT) ----------
 const ideaSchema = z.object({
-  id: z.string().optional(),
+  id: z.string().regex(/^[a-zA-Z0-9_-]{4,64}$/).optional(),
   title: z.string().max(240).optional(),
   rawText: z.string().min(1).max(15000),
   description: z.string().max(15000).optional().default(''),
@@ -297,6 +305,14 @@ productivityRouter.post('/ideas', (req: AuthedRequest, res) => {
   const db = getDb();
   const d = parsed.data;
   const id = d.id || generateId('idea');
+  if (d.id) {
+    const existing = db
+      .prepare('SELECT * FROM ideas WHERE id = ? AND user_id = ?')
+      .get(id, req.user!.id) as Record<string, unknown> | undefined;
+    if (existing) {
+      return res.status(200).json({idea: mapIdeaRow(existing)});
+    }
+  }
   const now = new Date().toISOString();
   const title = deriveLocalIdeaTitle(d.rawText, d.title);
 
@@ -836,6 +852,7 @@ productivityRouter.delete('/goals/:id', (req: AuthedRequest, res) => {
 
 // ---------- HABITS ----------
 const habitSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{4,64}$/).optional(),
   title: z.string().min(1).max(160),
   category: z.string().max(80).optional().default('Health & Focus'),
   scheduleType: z.enum(['daily', 'weekdays', 'weekly_target']).optional().default('daily'),
@@ -866,7 +883,15 @@ productivityRouter.post('/habits', (req: AuthedRequest, res) => {
   if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
   const db = getDb();
   const d = parsed.data;
-  const id = generateId('hab');
+  const id = d.id || generateId('hab');
+  if (d.id) {
+    const existing = db
+      .prepare('SELECT * FROM habits WHERE id = ? AND user_id = ?')
+      .get(id, req.user!.id) as Record<string, unknown> | undefined;
+    if (existing) {
+      return res.status(200).json({habit: mapHabitRow(existing)});
+    }
+  }
   const now = new Date().toISOString();
 
   db.prepare(`

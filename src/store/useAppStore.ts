@@ -15,6 +15,8 @@ import type {
 } from '../../shared/types';
 import {closeAccountDexie, getAccountDexie} from '../db/dexie';
 import {apiFetch, ApiError, setMemoryAuthToken} from '../lib/api';
+import {flushProductivityOutbox, notifyServiceWorkerSyncUser} from '../lib/backgroundSync';
+import {applyPendingOutboxToArrays, getPendingOutboxCount} from '../lib/syncDb';
 
 export interface ClientUser {
   id: string;
@@ -43,6 +45,9 @@ interface AppState {
   isDark: boolean;
   lastSyncAt: string | null;
   syncing: boolean;
+  pendingSyncCount: number;
+  setPendingSyncCount: (count: number) => void;
+  refreshPendingSyncCount: () => Promise<void>;
   tasks: TaskRecord[];
   ideas: IdeaRecord[];
   projects: ProjectRecord[];
@@ -140,6 +145,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   isDark: initialIsDark,
   lastSyncAt: null,
   syncing: false,
+  pendingSyncCount: 0,
+  setPendingSyncCount: (count) => set({pendingSyncCount: Math.max(0, count)}),
+  refreshPendingSyncCount: async () => {
+    const uid = get().user?.id;
+    const count = await getPendingOutboxCount(uid).catch(() => 0);
+    set({pendingSyncCount: count});
+  },
   tasks: [],
   ideas: [],
   projects: [],
@@ -221,7 +233,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         await Promise.all([
           dexie.meta.put({key: 'offlineUser', value: data.user}),
           dexie.meta.put({key: 'entitlement', value: data.entitlement}),
+          notifyServiceWorkerSyncUser(data.user.id),
         ]);
+        await get().refreshPendingSyncCount();
 
         if (data.entitlement.hasProductivityAccess) {
           await get().refreshWorkspaceData();
@@ -261,6 +275,8 @@ export const useAppStore = create<AppState>((set, get) => ({
               isDark,
               authLoading: false,
             });
+            await notifyServiceWorkerSyncUser(cachedUser.id);
+            await get().refreshPendingSyncCount();
             await get().refreshWorkspaceData();
             return;
           }
@@ -305,7 +321,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     await Promise.all([
       dexie.meta.put({key: 'offlineUser', value: user}),
       dexie.meta.put({key: 'entitlement', value: entitlement}),
+      notifyServiceWorkerSyncUser(user.id),
     ]);
+    await get().refreshPendingSyncCount();
     if (entitlement.hasProductivityAccess) {
       await get().refreshWorkspaceData();
     }
@@ -323,11 +341,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       // ignore
     }
     setMemoryAuthToken(null);
+    await notifyServiceWorkerSyncUser(null);
     closeAccountDexie();
     set({
       authenticated: false,
       user: null,
       entitlement: null,
+      pendingSyncCount: 0,
       tasks: [],
       ideas: [],
       projects: [],
@@ -440,6 +460,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!opts?.silent) set({syncing: true});
     inFlightPull = (async () => {
       try {
+        // Flush any queued offline mutations before pulling canonical state
+        const replayRes = await flushProductivityOutbox(user.id);
+        set({pendingSyncCount: replayRes.remainingCount});
+
         const [pull, focusRes] = await Promise.all([
           apiFetch<{
             syncedAt: string;
@@ -454,6 +478,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           }>('/api/productivity/sync/pull'),
           apiFetch<{sessions: FocusSessionRecord[]}>('/api/productivity/focus'),
         ]);
+
+        // Reconcile any un-synced/offline mutations onto pulled arrays so offline edits are never clobbered
+        const reconciled = await applyPendingOutboxToArrays(user.id, {
+          tasks: pull.tasks,
+          ideas: pull.ideas,
+          habits: pull.habits,
+        });
 
         await dexie.transaction(
           'rw',
@@ -481,11 +512,11 @@ export const useAppStore = create<AppState>((set, get) => ({
               dexie.focusSessions.clear(),
             ]);
             await Promise.all([
-              dexie.tasks.bulkPut(pull.tasks),
-              dexie.ideas.bulkPut(pull.ideas),
+              dexie.tasks.bulkPut(reconciled.tasks),
+              dexie.ideas.bulkPut(reconciled.ideas),
               dexie.projects.bulkPut(pull.projects),
               dexie.goals.bulkPut(pull.goals),
-              dexie.habits.bulkPut(pull.habits),
+              dexie.habits.bulkPut(reconciled.habits),
               dexie.notes.bulkPut(pull.notes),
               dexie.journal.bulkPut(pull.journal),
               dexie.calendar.bulkPut(pull.calendar),
@@ -495,11 +526,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         );
 
         set({
-          tasks: pull.tasks.filter((r) => !r.deletedAt),
-          ideas: pull.ideas.filter((r) => !r.deletedAt),
+          tasks: reconciled.tasks.filter((r) => !r.deletedAt),
+          ideas: reconciled.ideas.filter((r) => !r.deletedAt),
           projects: pull.projects.filter((r) => !r.deletedAt),
           goals: pull.goals.filter((r) => !r.deletedAt),
-          habits: pull.habits.filter((r) => !r.deletedAt),
+          habits: reconciled.habits.filter((r) => !r.deletedAt),
           notes: pull.notes.filter((r) => !r.deletedAt),
           journal: pull.journal.filter((r) => !r.deletedAt),
           calendar: pull.calendar.filter((r) => !r.deletedAt),

@@ -13,6 +13,7 @@ import {
 import type {CalendarEventRecord} from '../../../shared/types';
 import {TimePicker12h} from '../../components/TimePicker12h';
 import {apiFetch} from '../../lib/api';
+import {updateTaskOfflineFirst} from '../../lib/productivitySync';
 import {
   combineDateAndTimeIso,
   formatIsoDateLocal,
@@ -24,7 +25,7 @@ import {
 import {useAppStore} from '../../store/useAppStore';
 
 export const PlannerPage: React.FC = () => {
-  const {tasks, calendar, user, upsertTaskLocal, showToast} = useAppStore();
+  const {tasks, calendar, user, showToast} = useAppStore();
   const [selectedDate, setSelectedDate] = useState(() => toLocalDateKey());
 
   const dayTasks = useMemo(
@@ -63,24 +64,8 @@ export const PlannerPage: React.FC = () => {
   }, [dayTasks]);
 
   const scheduleTask = (taskId: string, time: string) => {
-    const existing = tasks.find((t) => t.id === taskId);
-    if (existing) {
-      upsertTaskLocal({
-        ...existing,
-        dueDate: selectedDate,
-        scheduledTime: time,
-        updatedAt: new Date().toISOString(),
-      });
-    }
     showToast(`Scheduled for ${formatTime12h(time)}`);
-    apiFetch<{task: typeof existing}>(`/api/productivity/tasks/${taskId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({dueDate: selectedDate, scheduledTime: time}),
-    })
-      .then((res) => {
-        if (res.task) upsertTaskLocal(res.task);
-      })
-      .catch(() => {});
+    void updateTaskOfflineFirst(taskId, {dueDate: selectedDate, scheduledTime: time}).catch(() => {});
   };
 
   const moveUnfinishedToTomorrow = () => {
@@ -93,11 +78,7 @@ export const PlannerPage: React.FC = () => {
       return;
     }
     for (const t of unfinished) {
-      upsertTaskLocal({...t, dueDate: tomorrow, updatedAt: new Date().toISOString()});
-      apiFetch(`/api/productivity/tasks/${t.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({dueDate: tomorrow}),
-      }).catch(() => {});
+      void updateTaskOfflineFirst(t.id, {dueDate: tomorrow}).catch(() => {});
     }
     showToast(`Moved ${unfinished.length} unfinished task(s) to ${tomorrow}`);
   };

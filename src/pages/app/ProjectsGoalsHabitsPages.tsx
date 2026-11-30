@@ -2,6 +2,11 @@ import React, {useState} from 'react';
 import {CheckCircle2, Flame, FolderKanban, Plus, Repeat, Target, Trash2} from 'lucide-react';
 import type {GoalTimeframe, HabitRecord} from '../../../shared/types';
 import {apiFetch} from '../../lib/api';
+import {
+  createHabitOfflineFirst,
+  deleteHabitOfflineFirst,
+  updateHabitOfflineFirst,
+} from '../../lib/productivitySync';
 import {useAppStore} from '../../store/useAppStore';
 
 export const ProjectsPage: React.FC = () => {
@@ -381,7 +386,7 @@ export function computeHabitStreak(habit: HabitRecord, todayStr: string): number
 }
 
 export const HabitsPage: React.FC = () => {
-  const {habits, entitlement, refreshWorkspaceData, showToast} = useAppStore();
+  const {habits, entitlement, showToast} = useAppStore();
   const [title, setTitle] = useState('');
   const [scheduleType, setScheduleType] = useState<'daily' | 'weekdays'>('daily');
   const [error, setError] = useState<string | null>(null);
@@ -392,17 +397,13 @@ export const HabitsPage: React.FC = () => {
     if (!title.trim()) return;
     setError(null);
     try {
-      await apiFetch('/api/productivity/habits', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: title.trim(),
-          scheduleType,
-          scheduledDays: scheduleType === 'weekdays' ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6],
-        }),
+      const {queued} = await createHabitOfflineFirst({
+        title: title.trim(),
+        scheduleType,
+        scheduledDays: scheduleType === 'weekdays' ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6],
       });
       setTitle('');
-      await refreshWorkspaceData();
-      showToast('Habit created');
+      showToast(queued ? 'Habit saved offline · queued for background sync' : 'Habit created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create habit.');
     }
@@ -414,16 +415,12 @@ export const HabitsPage: React.FC = () => {
     const next = exists
       ? h.completedDates.filter((d) => d !== dateIso)
       : [...h.completedDates, dateIso];
-    await apiFetch(`/api/productivity/habits/${h.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({completedDates: next}),
-    });
-    await refreshWorkspaceData();
+    await updateHabitOfflineFirst(h.id, {completedDates: next});
   };
 
   const deleteHabit = async (id: string) => {
-    await apiFetch(`/api/productivity/habits/${id}`, {method: 'DELETE'});
-    await refreshWorkspaceData();
+    await deleteHabitOfflineFirst(id);
+    showToast('Habit deleted');
   };
 
   // Last 7 days ending today

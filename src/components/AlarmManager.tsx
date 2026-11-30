@@ -23,7 +23,7 @@ import {
   stopAlarmRingtone,
   type AlarmPreferences,
 } from '../lib/alarmAudio';
-import {apiFetch} from '../lib/api';
+import {updateHabitOfflineFirst, updateTaskOfflineFirst} from '../lib/productivitySync';
 import {
   computeTaskNotificationSchedule,
   findNextUpcomingTaskAlert,
@@ -464,33 +464,18 @@ export const AlarmManager: React.FC = () => {
     setActiveAlarm(null);
 
     if (current.kind === 'task' && current.taskRecord) {
-      const updated: TaskRecord = {
-        ...current.taskRecord,
-        status: 'completed',
-        completedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      upsertTaskLocal(updated);
       showToast('Task marked completed');
-      apiFetch(`/api/productivity/tasks/${current.entityId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({status: 'completed'}),
-      }).catch(() => {});
+      await updateTaskOfflineFirst(current.entityId, {status: 'completed'}).catch(() => {});
     } else if (current.kind === 'habit') {
       const habit = habits.find((h) => h.id === current.entityId);
       const todayKey = toLocalDateKey();
-      if (habit && !habit.completedDates.includes(todayKey)) {
-        upsertHabitLocal({
-          ...habit,
-          completedDates: [...habit.completedDates, todayKey],
-          updatedAt: new Date().toISOString(),
-        });
-      }
+      const nextDates = habit
+        ? habit.completedDates.includes(todayKey)
+          ? habit.completedDates
+          : [...habit.completedDates, todayKey]
+        : [todayKey];
       showToast('Habit checked off');
-      apiFetch(`/api/productivity/habits/${current.entityId}/toggle`, {
-        method: 'POST',
-        body: JSON.stringify({date: todayKey}),
-      }).catch(() => {});
+      await updateHabitOfflineFirst(current.entityId, {completedDates: nextDates}).catch(() => {});
     }
   };
 

@@ -22,6 +22,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {apiFetch} from '../../lib/api';
+import {createIdeaOfflineFirst, createTaskOfflineFirst} from '../../lib/productivitySync';
 import {useAppStore} from '../../store/useAppStore';
 
 const CHART_COLORS = ['#2563EB', '#16A34A', '#D97706', '#7C3AED', '#0EA5E9', '#64748B'];
@@ -354,34 +355,26 @@ export const AiAssistantPage: React.FC = () => {
         ? step.priority
         : 'medium';
 
-    await apiFetch('/api/productivity/tasks', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: step.title,
-        priority: validPriority,
-        estimatedMinutes: Math.max(5, Math.min(240, step.estimatedMinutes || 30)),
-        dueDate: new Date().toISOString().slice(0, 10),
-      }),
+    const {queued} = await createTaskOfflineFirst({
+      title: step.title,
+      priority: validPriority,
+      estimatedMinutes: Math.max(5, Math.min(240, step.estimatedMinutes || 30)),
+      dueDate: new Date().toISOString().slice(0, 10),
     });
-    await refreshWorkspaceData();
-    showToast('Action step saved as task');
+    showToast(queued ? 'Action step saved offline · queued for sync' : 'Action step saved as task');
   };
 
   const saveAllToIdeaVault = async () => {
     if (!aiResponse) return;
-    await apiFetch('/api/productivity/ideas', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: genericTopic.trim().slice(0, 80) || 'AI Planning Framework',
-        rawText: aiResponse.result.summary,
-        description: aiResponse.result.summary,
-        implementationSteps: aiResponse.result.actionSteps.map((s) => s.title),
-        researchNotes: aiResponse.result.validationQuestions.join('\n'),
-        stage: 'Planning',
-      }),
+    const {queued} = await createIdeaOfflineFirst({
+      title: genericTopic.trim().slice(0, 80) || 'AI Planning Framework',
+      rawText: aiResponse.result.summary,
+      description: aiResponse.result.summary,
+      implementationSteps: aiResponse.result.actionSteps.map((s) => s.title),
+      researchNotes: aiResponse.result.validationQuestions.join('\n'),
+      stage: 'Planning',
     });
-    await refreshWorkspaceData();
-    showToast('Framework saved to Idea Vault');
+    showToast(queued ? 'Framework saved offline · queued for sync' : 'Framework saved to Idea Vault');
   };
 
   return (

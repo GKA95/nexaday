@@ -25,7 +25,11 @@ import {
   getNotificationPermissionState,
   requestAlarmNotificationPermission,
 } from '../../lib/alarmAudio';
-import {apiFetch} from '../../lib/api';
+import {
+  createTaskOfflineFirst,
+  deleteTaskOfflineFirst,
+  updateTaskOfflineFirst,
+} from '../../lib/productivitySync';
 import {
   combineDateAndTimeIso,
   formatIsoTime12h,
@@ -36,7 +40,7 @@ import {
 import {useAppStore} from '../../store/useAppStore';
 
 export const TasksPage: React.FC = () => {
-  const {tasks, projects, goals, upsertTaskLocal, removeTaskLocal, showToast} = useAppStore();
+  const {tasks, projects, goals, showToast} = useAppStore();
   const [view, setView] = useState<'list' | 'kanban' | 'calendar'>('list');
   const [statusFilter, setStatusFilter] = useState<'active' | 'completed' | 'all'>('active');
   const [search, setSearch] = useState('');
@@ -108,27 +112,25 @@ export const TasksPage: React.FC = () => {
           ? combineDateAndTimeIso(dueDate, scheduledTime)
           : null;
       await ensureNotificationPermIfScheduled(Boolean(reminderAt));
-      const res = await apiFetch<{task: TaskRecord}>('/api/productivity/tasks', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: title.trim(),
-          priority,
-          dueDate: dueDate || null,
-          scheduledTime: scheduledTime || null,
-          estimatedMinutes: est,
-          recurrenceRule: recurrenceRule || null,
-          linkedProjectId: linkedProjectId || null,
-          linkedGoalId: linkedGoalId || null,
-          reminderAt,
-        }),
+      const {queued} = await createTaskOfflineFirst({
+        title: title.trim(),
+        priority,
+        dueDate: dueDate || null,
+        scheduledTime: scheduledTime || null,
+        estimatedMinutes: est,
+        recurrenceRule: recurrenceRule || null,
+        linkedProjectId: linkedProjectId || null,
+        linkedGoalId: linkedGoalId || null,
+        reminderAt,
       });
-      if (res.task) upsertTaskLocal(res.task);
       setTitle('');
       setScheduledTime('');
       showToast(
-        reminderAt
-          ? `Task created · Alert set for ${formatIsoTime12h(reminderAt)}`
-          : 'Task created'
+        queued
+          ? 'Task saved offline · queued for background sync'
+          : reminderAt
+            ? `Task created · Alert set for ${formatIsoTime12h(reminderAt)}`
+            : 'Task created'
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to create task');
@@ -138,52 +140,34 @@ export const TasksPage: React.FC = () => {
   };
 
   const updateTask = (id: string, patch: Partial<TaskRecord> & Record<string, unknown>, msg?: string) => {
-    const existing = tasks.find((t) => t.id === id);
-    if (existing) {
-      upsertTaskLocal({
-        ...existing,
-        ...patch,
-        updatedAt: new Date().toISOString(),
-      });
-    }
     if (msg) showToast(msg);
-    apiFetch<{task: TaskRecord}>(`/api/productivity/tasks/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
-    })
-      .then((res) => {
-        if (res.task) upsertTaskLocal(res.task);
-      })
-      .catch(() => {});
+    void updateTaskOfflineFirst(id, patch).catch((err) => {
+      showToast(err instanceof Error ? err.message : 'Unable to update task');
+    });
   };
 
   const duplicateTask = async (t: TaskRecord) => {
     try {
-      const res = await apiFetch<{task: TaskRecord}>('/api/productivity/tasks', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: `${t.title} (Copy)`,
-          description: t.description,
-          category: t.category,
-          priority: t.priority,
-          dueDate: t.dueDate,
-          scheduledTime: t.scheduledTime,
-          estimatedMinutes: t.estimatedMinutes,
-          subtasks: t.subtasks,
-        }),
+      const {queued} = await createTaskOfflineFirst({
+        title: `${t.title} (Copy)`,
+        description: t.description,
+        category: t.category,
+        priority: t.priority,
+        dueDate: t.dueDate,
+        scheduledTime: t.scheduledTime,
+        estimatedMinutes: t.estimatedMinutes,
+        subtasks: t.subtasks,
       });
-      if (res.task) upsertTaskLocal(res.task);
-      showToast('Task duplicated');
+      showToast(queued ? 'Task duplicated offline · queued for sync' : 'Task duplicated');
     } catch {
       showToast('Unable to duplicate task');
     }
   };
 
   const deleteTask = (id: string) => {
-    removeTaskLocal(id);
     if (editingTask?.id === id) setEditingTask(null);
     showToast('Task deleted');
-    apiFetch(`/api/productivity/tasks/${id}`, {method: 'DELETE'}).catch(() => {});
+    void deleteTaskOfflineFirst(id).catch(() => {});
   };
 
   const openEditTask = (task: TaskRecord, forceEnableAlarm = false) => {

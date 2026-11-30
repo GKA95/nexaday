@@ -21,7 +21,7 @@ async function checkLimit(
 }
 
 const taskSchema = z.object({
-  id: z.string().optional(),
+  id: z.string().regex(/^[a-zA-Z0-9_-]{4,64}$/).optional(),
   title: z.string().min(1).max(240),
   description: z.string().max(5000).optional().default(''),
   category: z.string().max(80).optional().default('General'),
@@ -51,7 +51,7 @@ const taskSchema = z.object({
 });
 
 const ideaSchema = z.object({
-  id: z.string().optional(),
+  id: z.string().regex(/^[a-zA-Z0-9_-]{4,64}$/).optional(),
   title: z.string().max(240).optional(),
   rawText: z.string().min(1).max(15000),
   description: z.string().max(15000).optional().default(''),
@@ -138,6 +138,7 @@ const goalSchema = z.object({
 });
 
 const habitSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{4,64}$/).optional(),
   title: z.string().min(1).max(160),
   category: z.string().max(80).optional().default('Health & Focus'),
   scheduleType: z.enum(['daily', 'weekdays', 'weekly_target']).optional().default('daily'),
@@ -227,6 +228,15 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
     }
     const d = parsed.data;
     const id = d.id || generateId('tsk');
+    if (d.id) {
+      const existing = await db
+        .prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?')
+        .bind(id, userId)
+        .first();
+      if (existing) {
+        return jsonResponse({task: mapTaskRow(existing)}, 200);
+      }
+    }
     const now = new Date().toISOString();
     const completedAt = d.status === 'completed' ? now : null;
 
@@ -422,6 +432,15 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
     }
     const d = parsed.data;
     const id = d.id || generateId('idea');
+    if (d.id) {
+      const existing = await db
+        .prepare('SELECT * FROM ideas WHERE id = ? AND user_id = ?')
+        .bind(id, userId)
+        .first();
+      if (existing) {
+        return jsonResponse({idea: mapIdeaRow(existing)}, 200);
+      }
+    }
     const now = new Date().toISOString();
     const title = deriveLocalIdeaTitle(d.rawText, d.title);
 
@@ -975,7 +994,16 @@ export async function handleProductivityRoute(ctx: RequestContext): Promise<Resp
     const parsed = habitSchema.safeParse(body);
     if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
     const d = parsed.data;
-    const id = generateId('hab');
+    const id = d.id || generateId('hab');
+    if (d.id) {
+      const existing = await db
+        .prepare('SELECT * FROM habits WHERE id = ? AND user_id = ?')
+        .bind(id, userId)
+        .first();
+      if (existing) {
+        return jsonResponse({habit: mapHabitRow(existing)}, 200);
+      }
+    }
     const now = new Date().toISOString();
 
     await db

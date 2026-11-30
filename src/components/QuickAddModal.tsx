@@ -25,6 +25,11 @@ import {
   type TaskRecord,
 } from '../../shared/types';
 import {apiFetch} from '../lib/api';
+import {
+  createHabitOfflineFirst,
+  createIdeaOfflineFirst,
+  createTaskOfflineFirst,
+} from '../lib/productivitySync';
 import {combineDateAndTimeIso, toLocalDateKey} from '../lib/time';
 import {useAppStore} from '../store/useAppStore';
 import {NEXA_EASE} from './MotionPrimitives';
@@ -59,11 +64,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   onClose,
 }) => {
   const {
-    upsertIdeaLocal,
-    upsertTaskLocal,
     upsertProjectLocal,
     upsertGoalLocal,
-    upsertHabitLocal,
     upsertNoteLocal,
     upsertJournalLocal,
     upsertEventLocal,
@@ -146,43 +148,35 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     try {
       if (kind === 'idea') {
         if (!rawText.trim()) throw new Error('Write down your idea before saving.');
-        const res = await apiFetch<{idea: IdeaRecord}>('/api/productivity/ideas', {
-          method: 'POST',
-          body: JSON.stringify({
-            title: title.trim() || undefined,
-            rawText: rawText.trim(),
-            category,
-            priority,
-          }),
+        const {queued} = await createIdeaOfflineFirst({
+          title: title.trim() || undefined,
+          rawText: rawText.trim(),
+          category,
+          priority,
         });
-        if (res.idea) upsertIdeaLocal(res.idea);
         try {
           localStorage.removeItem(DRAFT_KEY);
         } catch {
           // ignore
         }
-        showToast('Idea saved to Idea Vault');
+        showToast(queued ? 'Idea saved offline · queued for sync' : 'Idea saved to Idea Vault');
       } else if (kind === 'task') {
         if (!title.trim()) throw new Error('Task title is required.');
         const reminderAt =
           alarmEnabled && dueDate && scheduledTime
             ? combineDateAndTimeIso(dueDate, scheduledTime)
             : null;
-        const res = await apiFetch<{task: TaskRecord}>('/api/productivity/tasks', {
-          method: 'POST',
-          body: JSON.stringify({
-            title: title.trim(),
-            description: rawText.trim(),
-            category,
-            priority,
-            dueDate: dueDate || null,
-            scheduledTime: scheduledTime || null,
-            estimatedMinutes: est,
-            reminderAt,
-          }),
+        const {queued} = await createTaskOfflineFirst({
+          title: title.trim(),
+          description: rawText.trim(),
+          category,
+          priority,
+          dueDate: dueDate || null,
+          scheduledTime: scheduledTime || null,
+          estimatedMinutes: est,
+          reminderAt,
         });
-        if (res.task) upsertTaskLocal(res.task);
-        showToast('Task added');
+        showToast(queued ? 'Task saved offline · queued for sync' : 'Task added');
       } else if (kind === 'project') {
         if (!title.trim()) throw new Error('Project name is required.');
         const res = await apiFetch<{project: ProjectRecord}>('/api/productivity/projects', {
@@ -211,15 +205,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         showToast('Goal created');
       } else if (kind === 'habit') {
         if (!title.trim()) throw new Error('Habit name is required.');
-        const res = await apiFetch<{habit: HabitRecord}>('/api/productivity/habits', {
-          method: 'POST',
-          body: JSON.stringify({
-            title: title.trim(),
-            category,
-          }),
+        const {queued} = await createHabitOfflineFirst({
+          title: title.trim(),
+          category,
         });
-        if (res.habit) upsertHabitLocal(res.habit);
-        showToast('Habit added');
+        showToast(queued ? 'Habit saved offline · queued for sync' : 'Habit added');
       } else if (kind === 'note') {
         if (!title.trim()) throw new Error('Note title is required.');
         const res = await apiFetch<{note: NoteRecord}>('/api/productivity/notes', {

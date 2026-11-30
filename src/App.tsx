@@ -3,6 +3,7 @@ import {MotionConfig} from 'motion/react';
 import {BrowserRouter, Route, Routes, useNavigate} from 'react-router-dom';
 import {AppShell} from './components/AppShell';
 import {SeoHead} from './components/SeoHead';
+import {initBackgroundSyncBridge} from './lib/backgroundSync';
 import {registerServiceWorker} from './lib/pwa';
 import {registerWebMonetizationListener} from './lib/webMonetization';
 import {registerNexaDayWebMcpTools} from './lib/webmcp';
@@ -155,7 +156,36 @@ export default function App() {
   useEffect(() => {
     registerServiceWorker();
     bootstrapAuth();
-    return registerWebMonetizationListener();
+    const stopMonetization = registerWebMonetizationListener();
+    const stopBackgroundSync = initBackgroundSyncBridge({
+      onPendingCountChange: async () => {
+        await useAppStore.getState().refreshPendingSyncCount();
+      },
+      onOnlineReconnect: async (result) => {
+        const state = useAppStore.getState();
+        if (state.authenticated && state.entitlement?.hasProductivityAccess) {
+          await state.refreshWorkspaceData({silent: true});
+          if (result.syncedCount > 0) {
+            state.showToast(
+              `Synced ${result.syncedCount} offline ${result.syncedCount === 1 ? 'change' : 'changes'} to cloud`
+            );
+          }
+        }
+      },
+      onSyncResult: async (result) => {
+        const state = useAppStore.getState();
+        if (state.authenticated && state.entitlement?.hasProductivityAccess && result.syncedCount > 0) {
+          await state.refreshWorkspaceData({silent: true});
+          state.showToast(
+            `Background sync completed (${result.syncedCount} ${result.syncedCount === 1 ? 'change' : 'changes'})`
+          );
+        }
+      },
+    });
+    return () => {
+      stopMonetization();
+      stopBackgroundSync();
+    };
   }, [bootstrapAuth]);
 
   useEffect(() => {

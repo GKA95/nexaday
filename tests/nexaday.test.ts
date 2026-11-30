@@ -1623,5 +1623,597 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
   });
 });
 
+function createInMemoryIdbFactory(): IDBFactory {
+  type IndexMeta = {name: string; keyPath: string};
+  type StoreData = {
+    keyPath: string;
+    indexes: Map<string, IndexMeta>;
+    records: Map<string, Record<string, unknown>>;
+  };
+
+  const databases = new Map<string, Map<string, StoreData>>();
+
+  return {
+    open(name: string) {
+      let storeMap = databases.get(name);
+      const isNew = !storeMap;
+      if (!storeMap) {
+        storeMap = new Map<string, StoreData>();
+        databases.set(name, storeMap);
+      }
+
+      const dbObj: Record<string, unknown> = {
+        name,
+        objectStoreNames: {
+          contains: (storeName: string) => storeMap!.has(storeName),
+        },
+        createObjectStore: (storeName: string, opts?: {keyPath?: string}) => {
+          const data: StoreData = {
+            keyPath: opts?.keyPath || 'id',
+            indexes: new Map(),
+            records: new Map(),
+          };
+          storeMap!.set(storeName, data);
+          return {
+            createIndex: (idxName: string, keyPath: string) => {
+              data.indexes.set(idxName, {name: idxName, keyPath});
+              return {};
+            },
+          };
+        },
+        transaction: (storeNames: string | string[]) => {
+          void storeNames;
+          let pendingOps = 0;
+          let commitTimer: ReturnType<typeof setTimeout> | null = null;
+          let finished = false;
+
+          const txObj: Record<string, unknown> = {
+            error: null,
+            oncomplete: null,
+            onerror: null,
+            onabort: null,
+          };
+
+          const scheduleCommitCheck = () => {
+            if (commitTimer) {
+              clearTimeout(commitTimer);
+              commitTimer = null;
+            }
+            if (pendingOps === 0 && !finished) {
+              commitTimer = setTimeout(() => {
+                if (pendingOps === 0 && !finished) {
+                  finished = true;
+                  if (typeof txObj.oncomplete === 'function') {
+                    (txObj.oncomplete as () => void)();
+                  }
+                }
+              }, 0);
+            }
+          };
+
+          const wrapReq = <T>(executor: () => T): IDBRequest<T> => {
+            pendingOps += 1;
+            if (commitTimer) {
+              clearTimeout(commitTimer);
+              commitTimer = null;
+            }
+            const req: Record<string, unknown> = {
+              result: undefined,
+              error: null,
+              onsuccess: null,
+              onerror: null,
+            };
+            queueMicrotask(() => {
+              try {
+                req.result = executor();
+                if (typeof req.onsuccess === 'function') {
+                  (req.onsuccess as (ev: unknown) => void)({target: req});
+                }
+              } catch (err) {
+                req.error = err;
+                if (typeof req.onerror === 'function') {
+                  (req.onerror as (ev: unknown) => void)({target: req});
+                }
+              } finally {
+                pendingOps -= 1;
+                scheduleCommitCheck();
+              }
+            });
+            return req as unknown as IDBRequest<T>;
+          };
+
+          txObj.objectStore = (storeName: string) => {
+            const s = storeMap!.get(storeName);
+            if (!s) throw new Error(`Missing objectStore ${storeName}`);
+            return {
+              get: (key: string) => wrapReq(() => structuredClone(s.records.get(key))),
+              getAll: () => wrapReq(() => Array.from(s.records.values()).map((r) => structuredClone(r))),
+              put: (value: Record<string, unknown>) =>
+                wrapReq(() => {
+                  const key = String(value[s.keyPath]);
+                  s.records.set(key, structuredClone(value));
+                  return key;
+                }),
+              delete: (key: string) =>
+                wrapReq(() => {
+                  s.records.delete(String(key));
+                  return undefined;
+                }),
+              index: (idxName: string) => {
+                const idx = s.indexes.get(idxName);
+                if (!idx) throw new Error(`Missing index ${idxName}`);
+                return {
+                  getAll: (query?: unknown) =>
+                    wrapReq(() => {
+                      const all = Array.from(s.records.values());
+                      const filtered =
+                        query === undefined
+                          ? all
+                          : all.filter((r) => r[idx.keyPath] === query);
+                      return filtered.map((r) => structuredClone(r));
+                    }),
+                };
+              },
+            };
+          };
+
+          scheduleCommitCheck();
+          return txObj as unknown as IDBTransaction;
+        },
+        close: () => {},
+      };
+
+      const openReq: Record<string, unknown> = {
+        result: dbObj,
+        error: null,
+        onupgradeneeded: null,
+        onsuccess: null,
+        onerror: null,
+      };
+
+      queueMicrotask(() => {
+        if (isNew && typeof openReq.onupgradeneeded === 'function') {
+          (openReq.onupgradeneeded as (ev: unknown) => void)({target: openReq});
+        }
+        if (typeof openReq.onsuccess === 'function') {
+          (openReq.onsuccess as (ev: unknown) => void)({target: openReq});
+        }
+      });
+
+      return openReq as unknown as IDBOpenDBRequest;
+    },
+  } as unknown as IDBFactory;
+}
+
+describe('Offline Background Sync (IndexedDB Outbox & Service Worker)', () => {
+  it('coalesces task, habit, and idea mutations in IndexedDB and preserves them across server pull merges', async () => {
+    const syncDb = await import('../src/lib/syncDb.ts');
+    const idb = createInMemoryIdbFactory();
+    syncDb.setCustomIndexedDBForTests(idb);
+
+    try {
+      const userId = 'usr_coalesce_1';
+      await syncDb.setActiveSyncUser(userId);
+      expect(await syncDb.getActiveSyncUser()).toBe(userId);
+
+      // 1. Create + update offline task -> merges into single create keeping client ID
+      const tskId = syncDb.generateOfflineEntityId('tsk');
+      const r1 = await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'task',
+        action: 'create',
+        entityId: tskId,
+        endpoint: '/api/productivity/tasks',
+        method: 'POST',
+        payload: {id: tskId, title: 'Offline task draft', priority: 'medium'},
+        snapshot: {id: tskId, userId, title: 'Offline task draft', priority: 'medium', status: 'pending'},
+      });
+      expect(r1.coalesced).toBe('created');
+
+      const r2 = await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'task',
+        action: 'update',
+        entityId: tskId,
+        endpoint: `/api/productivity/tasks/${tskId}`,
+        method: 'PATCH',
+        payload: {title: 'Offline task finalized', priority: 'high', status: 'in_progress'},
+        snapshot: {id: tskId, userId, title: 'Offline task finalized', priority: 'high', status: 'in_progress'},
+      });
+      expect(r2.coalesced).toBe('merged_into_create');
+      expect(r2.entry?.action).toBe('create');
+      expect(r2.entry?.payload?.id).toBe(tskId);
+      expect(r2.entry?.payload?.title).toBe('Offline task finalized');
+
+      // 2. Create + delete offline idea -> cancels pending create cleanly
+      const ideaTempId = syncDb.generateOfflineEntityId('idea');
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'idea',
+        action: 'create',
+        entityId: ideaTempId,
+        endpoint: '/api/productivity/ideas',
+        method: 'POST',
+        payload: {id: ideaTempId, title: 'Throwaway idea', rawText: 'Throwaway idea'},
+      });
+      const rCancel = await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'idea',
+        action: 'delete',
+        entityId: ideaTempId,
+        endpoint: `/api/productivity/ideas/${ideaTempId}`,
+        method: 'DELETE',
+        payload: null,
+      });
+      expect(rCancel.coalesced).toBe('cancelled_create');
+
+      // 3. Existing habit: update + update coalesces patches
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'habit',
+        action: 'update',
+        entityId: 'hab_existing_1',
+        endpoint: '/api/productivity/habits/hab_existing_1',
+        method: 'PATCH',
+        payload: {weeklyTarget: 6},
+      });
+      const rHabit = await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'habit',
+        action: 'update',
+        entityId: 'hab_existing_1',
+        endpoint: '/api/productivity/habits/hab_existing_1',
+        method: 'PATCH',
+        payload: {completedDates: ['2026-12-01']},
+      });
+      expect(rHabit.coalesced).toBe('merged_into_update');
+      expect(rHabit.entry?.payload).toEqual({weeklyTarget: 6, completedDates: ['2026-12-01']});
+
+      // 4. Existing idea: update then delete removes prior update
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'idea',
+        action: 'update',
+        entityId: 'idea_existing_del',
+        endpoint: '/api/productivity/ideas/idea_existing_del',
+        method: 'PATCH',
+        payload: {title: 'Edited before deleting'},
+      });
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'idea',
+        action: 'delete',
+        entityId: 'idea_existing_del',
+        endpoint: '/api/productivity/ideas/idea_existing_del',
+        method: 'DELETE',
+        payload: null,
+      });
+
+      const pending = await syncDb.listOutboxEntries(userId);
+      expect(pending).toHaveLength(3); // tsk create, habit update, idea delete
+      expect(await syncDb.getPendingOutboxCount(userId)).toBe(3);
+
+      // 5. Merge outbox over stale server pull state
+      const merged = await syncDb.applyPendingOutboxToArrays(userId, {
+        tasks: [] as import('../shared/types.ts').TaskRecord[],
+        habits: [
+          {
+            id: 'hab_existing_1',
+            userId,
+            title: 'Read 20m',
+            category: 'Learning',
+            scheduleType: 'daily',
+            scheduledDays: [0, 1, 2, 3, 4, 5, 6],
+            weeklyTarget: 7,
+            reminderTime: null,
+            isPaused: false,
+            isArchived: false,
+            completedDates: [],
+            revision: 1,
+            deletedAt: null,
+            createdAt: '2026-11-01T00:00:00Z',
+            updatedAt: '2026-11-01T00:00:00Z',
+          },
+        ],
+        ideas: [
+          {
+            id: 'idea_existing_del',
+            userId,
+            title: 'Old idea on server',
+            rawText: 'Old idea on server',
+            description: '',
+            problemIdentified: '',
+            proposedSolution: '',
+            targetAudience: '',
+            inspirationSource: '',
+            category: 'General',
+            tags: [],
+            stage: 'Captured',
+            priority: 'medium',
+            importanceScore: 3,
+            feasibilityScore: 3,
+            uniquenessScore: 3,
+            impactScore: 3,
+            interestScore: 3,
+            estimatedCost: '',
+            potentialRevenue: '',
+            requiredResources: '',
+            challenges: '',
+            researchNotes: '',
+            referenceLinks: [],
+            implementationSteps: [],
+            relatedIdeaIds: [],
+            isFavorite: false,
+            isPinned: false,
+            revision: 1,
+            deletedAt: null,
+            createdAt: '2026-11-01T00:00:00Z',
+            updatedAt: '2026-11-01T00:00:00Z',
+          },
+        ],
+      });
+      expect(merged.tasks.some((t) => t.id === tskId && t.title === 'Offline task finalized')).toBe(true);
+      expect(merged.habits[0].weeklyTarget).toBe(6);
+      expect(merged.habits[0].completedDates).toEqual(['2026-12-01']);
+      expect(merged.ideas).toHaveLength(0);
+    } finally {
+      syncDb.setCustomIndexedDBForTests(null);
+    }
+  });
+
+  it('replays offline task, habit, and idea mutations idempotently against Express productivity routes and handles retries cleanly', async () => {
+    const express = (await import('express')).default;
+    const {productivityRouter} = await import('../server/routes/productivity.ts');
+    const {getDb} = await import('../server/db.ts');
+    const {ensureInitialTrialForUser} = await import('../server/entitlements.ts');
+    const {generateId, generateToken, sha256Hex} = await import('../server/security.ts');
+    const syncDb = await import('../src/lib/syncDb.ts');
+    const {replaySyncOutbox} = await import('../src/lib/syncReplay.ts');
+
+    const db = getDb();
+    const userId = generateId('usr');
+    const token = generateToken(24);
+    const nowIso = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO users (id, email, normalized_email, display_name, role, preferences_json, created_at, updated_at)
+      VALUES (?, ?, ?, 'Offline Sync User', 'super_admin', '{"adminPlanCode":"pro"}', ?, ?)
+    `).run(userId, `bgsync-${userId}@example.com`, `bgsync-${userId}@example.com`, nowIso, nowIso);
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+    ensureInitialTrialForUser(userRow);
+
+    db.prepare(`
+      INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      generateId('ses'),
+      userId,
+      sha256Hex(token),
+      new Date(Date.now() + 86_400_000).toISOString(),
+      nowIso
+    );
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/productivity', productivityRouter);
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    const idb = createInMemoryIdbFactory();
+    syncDb.setCustomIndexedDBForTests(idb);
+
+    try {
+      const port = (server.address() as import('node:net').AddressInfo).port;
+      const base = `http://127.0.0.1:${port}`;
+      const authHeaders = {
+        'X-Requested-With': 'NexaDay-SPA',
+        Authorization: `Bearer ${token}`,
+      };
+      const routedFetch: typeof fetch = (input, init) => {
+        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const resolved = urlStr.startsWith('http') ? urlStr : `${base}${urlStr}`;
+        return fetch(resolved, init);
+      };
+
+      await syncDb.setActiveSyncUser(userId);
+      const tskId = syncDb.generateOfflineEntityId('tsk');
+      const habId = syncDb.generateOfflineEntityId('hab');
+      const ideaId = syncDb.generateOfflineEntityId('idea');
+
+      // Queue offline mutations for tasks, habits, ideas
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'task',
+        action: 'create',
+        entityId: tskId,
+        endpoint: '/api/productivity/tasks',
+        method: 'POST',
+        payload: {id: tskId, title: 'Sync me when back online', priority: 'critical'},
+      });
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'task',
+        action: 'update',
+        entityId: tskId,
+        endpoint: `/api/productivity/tasks/${tskId}`,
+        method: 'PATCH',
+        payload: {status: 'completed', actualMinutes: 25},
+      });
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'habit',
+        action: 'create',
+        entityId: habId,
+        endpoint: '/api/productivity/habits',
+        method: 'POST',
+        payload: {id: habId, title: 'Offline journal habit', scheduleType: 'daily', weeklyTarget: 7},
+      });
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'idea',
+        action: 'create',
+        entityId: ideaId,
+        endpoint: '/api/productivity/ideas',
+        method: 'POST',
+        payload: {
+          id: ideaId,
+          title: 'Offline mobile sync engine',
+          rawText: 'Offline mobile sync engine',
+          category: 'Engineering',
+          importanceScore: 5,
+        },
+      });
+
+      const replayResult = await replaySyncOutbox({
+        source: 'service-worker',
+        userId,
+        fetchImpl: routedFetch,
+        extraHeaders: authHeaders,
+      });
+
+      expect(replayResult.syncedCount).toBe(3);
+      expect(replayResult.failedCount).toBe(0);
+      expect(replayResult.remainingCount).toBe(0);
+      expect(replayResult.needsRetry).toBe(false);
+      expect(replayResult.syncedEntities.sort()).toEqual(['habit', 'idea', 'task']);
+
+      const meta = await syncDb.getLastBackgroundSyncMeta();
+      expect(meta?.source).toBe('service-worker');
+      expect(meta?.syncedCount).toBe(3);
+
+      // Verify idempotent POST with same client ID does not duplicate on retry
+      const dupRes = await fetch(`${base}/api/productivity/tasks`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', ...authHeaders},
+        body: JSON.stringify({id: tskId, title: 'Duplicate retry', priority: 'low'}),
+      });
+      expect(dupRes.status).toBe(200);
+
+      const tasksRes = await fetch(`${base}/api/productivity/tasks`, {headers: authHeaders});
+      const tasksJson = (await tasksRes.json()) as {tasks: Array<{id: string; status: string}>};
+      expect(tasksJson.tasks.filter((t) => t.id === tskId)).toHaveLength(1);
+      expect(tasksJson.tasks.find((t) => t.id === tskId)?.status).toBe('completed');
+
+      const habitsRes = await fetch(`${base}/api/productivity/habits`, {headers: authHeaders});
+      const habitsJson = (await habitsRes.json()) as {habits: Array<{id: string; title: string}>};
+      expect(habitsJson.habits.some((h) => h.id === habId)).toBe(true);
+
+      const ideasRes = await fetch(`${base}/api/productivity/ideas`, {headers: authHeaders});
+      const ideasJson = (await ideasRes.json()) as {ideas: Array<{id: string; title: string}>};
+      expect(ideasJson.ideas.some((i) => i.id === ideaId)).toBe(true);
+
+      // Transient network failure keeps entry pending with needsRetry: true
+      const retryTskId = syncDb.generateOfflineEntityId('tsk');
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'task',
+        action: 'create',
+        entityId: retryTskId,
+        endpoint: '/api/productivity/tasks',
+        method: 'POST',
+        payload: {id: retryTskId, title: 'Retry me after outage'},
+      });
+
+      const failedNetworkResult = await replaySyncOutbox({
+        source: 'service-worker',
+        userId,
+        fetchImpl: async () => new Response(JSON.stringify({error: 'Service unavailable'}), {status: 503}),
+      });
+      expect(failedNetworkResult.needsRetry).toBe(true);
+      expect(failedNetworkResult.remainingCount).toBe(1);
+
+      // Non-retryable 4xx validation error marks failed without blocking subsequent entries
+      const badIdeaId = syncDb.generateOfflineEntityId('idea');
+      await syncDb.enqueueOutboxMutation({
+        userId,
+        entityType: 'idea',
+        action: 'create',
+        entityId: badIdeaId,
+        endpoint: '/api/productivity/ideas',
+        method: 'POST',
+        payload: {id: badIdeaId, rawText: ''},
+      });
+
+      const mixedResult = await replaySyncOutbox({
+        source: 'service-worker',
+        userId,
+        fetchImpl: routedFetch,
+        extraHeaders: authHeaders,
+      });
+      expect(mixedResult.syncedCount).toBe(1);
+      expect(mixedResult.failedCount).toBe(1);
+      expect(mixedResult.remainingCount).toBe(0);
+      expect(mixedResult.needsRetry).toBe(false);
+    } finally {
+      syncDb.setCustomIndexedDBForTests(null);
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('registers Background Sync API tag on ServiceWorkerRegistration and preserves fallback when SyncManager is absent', async () => {
+    const fsNode = await import('node:fs');
+    const pathNode = await import('node:path');
+    const {registerProductivityBackgroundSync} = await import('../src/lib/backgroundSync.ts');
+    const {SYNC_TAG} = await import('../src/lib/syncDb.ts');
+
+    expect(SYNC_TAG).toBe('nexaday-productivity-sync');
+
+    const swSource = fsNode.readFileSync(pathNode.resolve(process.cwd(), 'src/sw.ts'), 'utf8');
+    expect(swSource).toContain("addEventListener('sync'");
+    expect(swSource).toContain('SYNC_TAG');
+    expect(swSource).toContain('replaySyncOutbox');
+
+    const navObj = (globalThis as any).navigator as Record<string, unknown>;
+    const hadServiceWorker = navObj && 'serviceWorker' in navObj;
+    const origSwDescriptor = hadServiceWorker
+      ? Object.getOwnPropertyDescriptor(navObj, 'serviceWorker')
+      : undefined;
+
+    const registeredTags: string[] = [];
+    try {
+      Object.defineProperty(navObj, 'serviceWorker', {
+        configurable: true,
+        value: {
+          getRegistration: async () => ({
+            active: {postMessage: () => {}},
+            sync: {
+              register: async (tag: string) => {
+                registeredTags.push(tag);
+              },
+            },
+          }),
+          ready: Promise.resolve({}),
+        },
+      });
+
+      const regResult = await registerProductivityBackgroundSync();
+      expect(regResult).toEqual({registered: true, mode: 'sync-manager'});
+      expect(registeredTags).toEqual(['nexaday-productivity-sync']);
+
+      // Fallback when browser lacks SyncManager (e.g. Safari/Firefox)
+      Object.defineProperty(navObj, 'serviceWorker', {
+        configurable: true,
+        value: {
+          getRegistration: async () => ({
+            active: {postMessage: () => {}},
+          }),
+          ready: Promise.resolve({}),
+        },
+      });
+      const fallbackResult = await registerProductivityBackgroundSync();
+      expect(fallbackResult).toEqual({registered: false, mode: 'fallback'});
+    } finally {
+      if (hadServiceWorker && origSwDescriptor) {
+        Object.defineProperty(navObj, 'serviceWorker', origSwDescriptor);
+      } else {
+        delete navObj.serviceWorker;
+      }
+    }
+  });
+});
+
+
 
 
