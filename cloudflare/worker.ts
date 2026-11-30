@@ -407,7 +407,10 @@ export default {
           const indexUrl = new URL('/index.html', url.origin);
           const assetRes = await env.ASSETS.fetch(new Request(indexUrl.toString(), {method: 'GET'}));
           const baseHtml = await assetRes.text();
-          const renderedHtml = injectHtmlForRoute(baseHtml, normalizedPage, url.origin);
+          const envRecord = env as unknown as Record<string, string | undefined>;
+          const renderedHtml = injectHtmlForRoute(baseHtml, normalizedPage, url.origin, {
+            ilpPaymentPointer: envRecord.ILP_PAYMENT_POINTER || envRecord.VITE_ILP_PAYMENT_POINTER,
+          });
           return withSecurityHeaders(
             new Response(renderedHtml, {
               status: 200,

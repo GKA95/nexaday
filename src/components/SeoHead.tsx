@@ -1,6 +1,6 @@
 import React, {useEffect} from 'react';
 import {useLocation} from 'react-router-dom';
-import {resolveRouteSeo} from '../lib/seoConfig';
+import {resolveIlpMonetizationConfig, resolveRouteSeo} from '../lib/seoConfig';
 
 function upsertMeta(attrName: 'name' | 'property', key: string, content: string) {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[${attrName}="${key}"]`);
@@ -36,6 +36,7 @@ export const SeoHead: React.FC = () => {
     const origin = window.location.origin;
     const canonicalUrl = `${origin}${pathname === '/' ? '/' : pathname}`;
     const meta = resolveRouteSeo(pathname, origin);
+    const ilp = resolveIlpMonetizationConfig(import.meta.env.VITE_ILP_PAYMENT_POINTER);
     const robotsValue =
       meta.robots === 'index, follow'
         ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
@@ -47,8 +48,10 @@ export const SeoHead: React.FC = () => {
     upsertMeta('name', 'robots', robotsValue);
     upsertMeta('name', 'googlebot', robotsValue);
     upsertMeta('name', 'bingbot', robotsValue);
+    upsertMeta('name', 'monetization', ilp.paymentPointer);
 
     upsertLink('canonical', canonicalUrl);
+    upsertLink('monetization', ilp.walletUrl);
 
     const existingMarkdownLink = document.head.querySelector<HTMLLinkElement>(
       'link[rel="alternate"][type="text/markdown"]'

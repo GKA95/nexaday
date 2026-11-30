@@ -1,5 +1,33 @@
-// Centralized SEO, OpenGraph, and Generative Engine Optimization (GEO) route metadata
+// Centralized SEO, OpenGraph, Web Monetization (ILP), and Generative Engine Optimization (GEO) route metadata
 // Intentionally unrestricted in character length so search engines and AI platforms receive full, unabbreviated context.
+
+export const DEFAULT_ILP_PAYMENT_POINTER = '$ilp.interledger-test.dev/nexaday';
+
+export interface IlpMonetizationConfig {
+  paymentPointer: string;
+  walletUrl: string;
+}
+
+export function resolveIlpMonetizationConfig(rawPointer?: string | null): IlpMonetizationConfig {
+  const trimmed = (rawPointer || '').trim() || DEFAULT_ILP_PAYMENT_POINTER;
+  if (/^https?:\/\//i.test(trimmed)) {
+    const cleanUrl = trimmed.replace(/^http:\/\//i, 'https://');
+    return {
+      paymentPointer: `$${cleanUrl.replace(/^https?:\/\//i, '')}`,
+      walletUrl: cleanUrl,
+    };
+  }
+  if (trimmed.startsWith('$')) {
+    return {
+      paymentPointer: trimmed,
+      walletUrl: `https://${trimmed.slice(1)}`,
+    };
+  }
+  return {
+    paymentPointer: `$${trimmed}`,
+    walletUrl: `https://${trimmed}`,
+  };
+}
 
 export interface RouteSeoMetadata {
   title: string;

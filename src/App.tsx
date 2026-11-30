@@ -4,6 +4,7 @@ import {BrowserRouter, Route, Routes, useNavigate} from 'react-router-dom';
 import {AppShell} from './components/AppShell';
 import {SeoHead} from './components/SeoHead';
 import {registerServiceWorker} from './lib/pwa';
+import {registerWebMonetizationListener} from './lib/webMonetization';
 import {registerNexaDayWebMcpTools} from './lib/webmcp';
 import {useAppStore} from './store/useAppStore';
 
@@ -154,6 +155,7 @@ export default function App() {
   useEffect(() => {
     registerServiceWorker();
     bootstrapAuth();
+    return registerWebMonetizationListener();
   }, [bootstrapAuth]);
 
   useEffect(() => {

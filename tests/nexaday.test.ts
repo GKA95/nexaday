@@ -1193,18 +1193,65 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
       expect(catalogJson.linkset[0]).toHaveProperty('service-desc');
       expect(catalogJson.linkset[0]).toHaveProperty('service-doc');
 
-      // 3. OpenAPI Service Description (unique operationIds, typed schemas, descriptions)
+      // 3. OpenAPI Service Description (unique operationIds, typed scalar schemas, valid $refs, LLM-compatible descriptions)
       const openapiRes = await fetch(`${base}/openapi.json`);
       expect(openapiRes.status).toBe(200);
       expect(openapiRes.headers.get('content-type')).toContain('application/openapi+json');
       const openapiJson = (await openapiRes.json()) as {
         openapi: string;
-        components?: {schemas?: Record<string, unknown>};
+        components?: {schemas?: Record<string, Record<string, unknown>>};
         paths: Record<string, Record<string, Record<string, unknown>>>;
       };
       expect(openapiJson.openapi).toBe('3.1.0');
       expect(openapiJson.paths).toHaveProperty('/api/health');
+      expect(openapiJson.paths).toHaveProperty('/api/ai/local-insights');
+      expect(openapiJson.paths['/api/ai/local-insights']).toHaveProperty('get');
+      expect(openapiJson.paths['/api/ai/local-insights']).not.toHaveProperty('post');
+      expect(openapiJson.paths).toHaveProperty('/api/ai/generate');
       expect(Boolean(openapiJson.components?.schemas)).toBe(true);
+
+      const schemaNames = new Set(Object.keys(openapiJson.components?.schemas || {}));
+      const assertScalarSchemaNode = (node: unknown) => {
+        if (!node || typeof node !== 'object') return;
+        const rec = node as Record<string, unknown>;
+        if ('$ref' in rec && typeof rec.$ref === 'string') {
+          const refName = rec.$ref.replace('#/components/schemas/', '');
+          expect(schemaNames.has(refName)).toBe(true);
+        }
+        if ('type' in rec) {
+          // Strict scalar type string required by LLM OpenAPI function-calling parsers
+          expect(typeof rec.type).toBe('string');
+        }
+        if (rec.properties && typeof rec.properties === 'object') {
+          for (const propSchema of Object.values(rec.properties as Record<string, unknown>)) {
+            const propObj = propSchema as Record<string, unknown>;
+            if (typeof propObj.$ref === 'string') {
+              const refName = propObj.$ref.replace('#/components/schemas/', '');
+              const target = openapiJson.components?.schemas?.[refName];
+              expect(String(target?.description || '').length).toBeGreaterThan(2);
+            } else {
+              expect(String(propObj.description || '').length).toBeGreaterThan(2);
+            }
+            assertScalarSchemaNode(propSchema);
+          }
+        }
+        if (rec.items) {
+          assertScalarSchemaNode(rec.items);
+        }
+      };
+
+      for (const compSchema of Object.values(openapiJson.components?.schemas || {})) {
+        assertScalarSchemaNode(compSchema);
+      }
+
+      const aiReq = openapiJson.components?.schemas?.AiGenerateRequest as {
+        required?: string[];
+        properties?: Record<string, unknown>;
+      };
+      expect(aiReq.required).toEqual(['operationType', 'genericTopic', 'operationId']);
+      expect(aiReq.properties).toHaveProperty('genericTopic');
+      expect(aiReq.properties).toHaveProperty('operationId');
+
       const seenOpIds = new Set<string>();
       for (const [pathKey, methodsObj] of Object.entries(openapiJson.paths)) {
         for (const [httpMethod, op] of Object.entries(methodsObj)) {
@@ -1216,15 +1263,24 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
           expect(String(op.description || '').length).toBeGreaterThan(10);
           if (httpMethod === 'post' || httpMethod === 'patch') {
             expect(Boolean(op.requestBody)).toBe(true);
+            const bodySchema = (op.requestBody as {content?: Record<string, {schema?: unknown}>})
+              ?.content?.['application/json']?.schema;
+            assertScalarSchemaNode(bodySchema);
           }
           if (pathKey.includes('{id}')) {
             expect(Array.isArray(op.parameters) && op.parameters.length > 0).toBe(true);
+            for (const param of op.parameters as Array<{schema?: unknown}>) {
+              assertScalarSchemaNode(param.schema);
+            }
           }
           const responses = op.responses as Record<string, {content?: Record<string, {schema?: unknown}>}>;
           const okResp = responses['200'] || responses['201'];
-          expect(Boolean(okResp?.content?.['application/json']?.schema)).toBe(true);
+          const respSchema = okResp?.content?.['application/json']?.schema;
+          expect(Boolean(respSchema)).toBe(true);
+          assertScalarSchemaNode(respSchema);
         }
       }
+      expect(seenOpIds.size).toBeGreaterThanOrEqual(25);
 
       // 4. Markdown twins for every public page (--- frontmatter + Markdown heading, never <!doctype html>)
       const {PUBLIC_MARKDOWN_TWINS} = await import('../shared/discovery.ts');
@@ -1532,6 +1588,40 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
       }
     }
   });
+
+  it('supports Interledger Protocol (ILP) Web Monetization via meta and link tags across HTML, SSR, and SPA config', async () => {
+    const fsNode = await import('node:fs');
+    const pathNode = await import('node:path');
+    const {resolveIlpMonetizationConfig} = await import('../src/lib/seoConfig.ts');
+    const {injectHtmlForRoute} = await import('../shared/discovery.ts');
+
+    const rawIndexHtml = fsNode.readFileSync(
+      pathNode.resolve(process.cwd(), 'index.html'),
+      'utf8'
+    );
+    expect(rawIndexHtml).toContain('<meta name="monetization" content="$ilp.interledger-test.dev/nexaday"');
+    expect(rawIndexHtml).toContain('<link rel="monetization" href="https://ilp.interledger-test.dev/nexaday"');
+
+    expect(resolveIlpMonetizationConfig()).toEqual({
+      paymentPointer: '$ilp.interledger-test.dev/nexaday',
+      walletUrl: 'https://ilp.interledger-test.dev/nexaday',
+    });
+    expect(resolveIlpMonetizationConfig('$wallet.example.com/alice')).toEqual({
+      paymentPointer: '$wallet.example.com/alice',
+      walletUrl: 'https://wallet.example.com/alice',
+    });
+    expect(resolveIlpMonetizationConfig('https://ilp.example.org/nexa')).toEqual({
+      paymentPointer: '$ilp.example.org/nexa',
+      walletUrl: 'https://ilp.example.org/nexa',
+    });
+
+    const renderedFeatures = injectHtmlForRoute(rawIndexHtml, '/features', 'https://nexaday.app', {
+      ilpPaymentPointer: '$wallet.example.com/creator',
+    });
+    expect(renderedFeatures).toContain('<meta name="monetization" content="$wallet.example.com/creator"');
+    expect(renderedFeatures).toContain('<link rel="monetization" href="https://wallet.example.com/creator"');
+  });
 });
+
 
 

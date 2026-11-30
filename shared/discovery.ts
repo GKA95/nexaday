@@ -19,6 +19,31 @@ const MARKDOWN_TO_CANONICAL_PAGE: Record<string, string> = Object.fromEntries(
 );
 
 export const DEFAULT_LAST_UPDATED = '2026-11-30';
+export const DEFAULT_ILP_PAYMENT_POINTER = '$ilp.interledger-test.dev/nexaday';
+
+export function resolveIlpMonetizationConfig(rawPointer?: string | null): {
+  paymentPointer: string;
+  walletUrl: string;
+} {
+  const trimmed = (rawPointer || '').trim() || DEFAULT_ILP_PAYMENT_POINTER;
+  if (/^https?:\/\//i.test(trimmed)) {
+    const cleanUrl = trimmed.replace(/^http:\/\//i, 'https://');
+    return {
+      paymentPointer: `$${cleanUrl.replace(/^https?:\/\//i, '')}`,
+      walletUrl: cleanUrl,
+    };
+  }
+  if (trimmed.startsWith('$')) {
+    return {
+      paymentPointer: trimmed,
+      walletUrl: `https://${trimmed.slice(1)}`,
+    };
+  }
+  return {
+    paymentPointer: `$${trimmed}`,
+    walletUrl: `https://${trimmed}`,
+  };
+}
 
 export function resolveCanonicalPath(pathname = '/'): string {
   const trimmed = pathname.replace(/\/+$/, '') || '/';
@@ -128,7 +153,7 @@ NexaDay (Nexa) unifies daily work prioritization and calendar time blocking in o
 - \`GET /api/productivity/calendar\` — List calendar blocks
 - \`POST /api/productivity/calendar\` — Create a time-blocked event
 - \`DELETE /api/productivity/calendar/:id\` — Remove an event
-- \`GET /api/productivity/exports/ics\` — Export calendar as \`.ics\`
+- \`GET /api/productivity/calendar/export.ics\` — Export calendar as \`.ics\`
 `,
     }),
   },
@@ -270,7 +295,7 @@ Keep structured knowledge and private personal reflections organized alongside y
 ## Related Endpoints
 - \`GET /api/productivity/notes\`, \`POST /api/productivity/notes\`
 - \`GET /api/productivity/journal\`, \`POST /api/productivity/journal\`
-- \`GET /api/productivity/search\` — Cross-module workspace search
+- \`GET /api/productivity/sync/pull\` — Unified workspace snapshot sync
 `,
     }),
   },
@@ -295,9 +320,8 @@ Work reliably with or without internet access and keep full ownership of your da
 - Passphrase-protected **AES-GCM encrypted JSON** backup export and restore, plus plain **CSV** and **.ics** exports.
 
 ## Related Endpoints
-- \`GET /api/productivity/exports/json\` — Full structured workspace JSON export
-- \`GET /api/productivity/exports/csv\` — Task CSV export
-- \`GET /api/productivity/exports/ics\` — Calendar \`.ics\` export
+- \`GET /api/account/export\` — Full structured workspace JSON export
+- \`GET /api/productivity/calendar/export.ics\` — Calendar \`.ics\` export
 `,
     }),
   },
@@ -325,7 +349,7 @@ Transparent pricing, local rule-based productivity intelligence, and privacy-saf
 - \`GET /api/health\` — API liveness check
 - \`GET /api/public/pricing\` — Plans and live USD/GHS exchange rate
 - \`GET /api/public/cms\` — Published templates, blog posts, and public copy
-- \`POST /api/ai/local-insights\` — Zero-credit offline productivity analysis
+- \`GET /api/ai/local-insights\` — Zero-credit offline productivity analysis
 - \`POST /api/ai/generate\` — Controlled Gemini planning & Idea Vault elaboration
 `,
     }),
@@ -749,15 +773,35 @@ export function buildApiCatalogDocument(origin = 'https://nexaday.app') {
 
 export function buildOpenApiDocument(origin = 'https://nexaday.app') {
   const baseUrl = (origin || 'https://nexaday.app').replace(/\/+$/, '');
+  const idParam = (description: string) => [
+    {
+      name: 'id',
+      in: 'path',
+      required: true,
+      description,
+      schema: {type: 'string', description: 'Unique resource identifier.'},
+    },
+  ];
+  const okResponse = (description: string) => ({
+    '200': {
+      description,
+      content: {'application/json': {schema: {$ref: '#/components/schemas/OkResponse'}}},
+    },
+    '401': {
+      description: 'Authentication required.',
+      content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+    },
+  });
+
   return {
     openapi: '3.1.0',
     info: {
       title: 'NexaDay (Nexa) Platform API',
       version: '2.0.0',
       summary:
-        'Public discovery, pricing, workspace productivity, AI planning, template management, and Paystack USD/GHS billing API for NexaDay by NexaFlow Technologies.',
+        'Public discovery, authentication, workspace productivity, AI planning, template management, and Paystack USD/GHS billing API for NexaDay by NexaFlow Technologies.',
       description:
-        'REST API backing NexaDay — an offline-first daily work planner, task manager with local alarms, Idea Vault, time-blocking calendar, focus mode, habits, notes, and Paystack billing workspace. Every operation includes a unique operationId and explicit JSON Schema definitions for automated client and LLM function-calling integration.',
+        'REST API backing NexaDay — an offline-first daily work planner, task manager with local alarms, Idea Vault, time-blocking calendar, focus mode, habits, notes, journal, and Paystack billing workspace. Every endpoint uses a globally unique operationId and scalar JSON Schema types compatible with OpenAPI tool importers and LLM function-calling formats.',
       contact: {
         name: 'NexaFlow Technologies Support',
         email: 'support@nexaday.app',
@@ -770,7 +814,8 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
         bearerAuth: {
           type: 'http',
           scheme: 'bearer',
-          description: 'Session bearer token obtained from /api/auth/login or /api/auth/register-trial.',
+          description:
+            'Session bearer token obtained from /api/auth/login or /api/auth/register-trial.',
         },
       },
       schemas: {
@@ -781,6 +826,14 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           properties: {
             error: {type: 'string', description: 'Machine-readable error code.'},
             message: {type: 'string', description: 'Human-readable explanation of the error.'},
+          },
+        },
+        OkResponse: {
+          type: 'object',
+          description: 'Standard boolean acknowledgement envelope.',
+          required: ['ok'],
+          properties: {
+            ok: {type: 'boolean', description: 'True when the operation succeeded.'},
           },
         },
         HealthResponse: {
@@ -803,8 +856,24 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
             name: {type: 'string', description: 'Display name of the plan.'},
             usdMonthlyCents: {type: 'integer', description: 'Monthly price in USD cents.'},
             usdAnnualCents: {type: 'integer', description: 'Annual price in USD cents.'},
-            monthlyGhs: {type: ['number', 'null'], description: 'Converted monthly payable GHS amount.'},
-            annualGhs: {type: ['number', 'null'], description: 'Converted annual payable GHS amount.'},
+            monthlyGhs: {
+              type: 'number',
+              description: 'Converted monthly payable GHS amount when live exchange rate is available.',
+            },
+            annualGhs: {
+              type: 'number',
+              description: 'Converted annual payable GHS amount when live exchange rate is available.',
+            },
+          },
+        },
+        ExchangeRateInfo: {
+          type: 'object',
+          description: 'Latest approved USD-to-GHS conversion rate metadata.',
+          required: ['rate', 'isAvailable'],
+          properties: {
+            rate: {type: 'number', description: 'GHS per 1 USD exchange rate.'},
+            provider: {type: 'string', description: 'Exchange rate source identifier.'},
+            isAvailable: {type: 'boolean', description: 'Whether live GHS checkout is currently active.'},
           },
         },
         PublicPricingResponse: {
@@ -814,19 +883,53 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           properties: {
             baseCurrency: {type: 'string', enum: ['USD'], description: 'Canonical pricing currency.'},
             settlementCurrency: {type: 'string', enum: ['GHS'], description: 'Paystack checkout currency.'},
-            exchangeRate: {
-              type: ['object', 'null'],
-              description: 'Latest approved USD-to-GHS conversion rate metadata.',
-              properties: {
-                rate: {type: 'number', description: 'GHS per 1 USD exchange rate.'},
-                isAvailable: {type: 'boolean', description: 'Whether live GHS checkout is currently active.'},
-              },
-            },
+            exchangeRate: {$ref: '#/components/schemas/ExchangeRateInfo'},
             plans: {
               type: 'array',
               description: 'Available subscription tiers.',
               items: {$ref: '#/components/schemas/PlanSummary'},
             },
+            paystackPublicKeyConfigured: {
+              type: 'boolean',
+              description: 'Whether Paystack public checkout key is configured.',
+            },
+            googleOAuthConfigured: {
+              type: 'boolean',
+              description: 'Whether Google OAuth sign-in is configured.',
+            },
+          },
+        },
+        CmsSection: {
+          type: 'object',
+          description: 'Published marketing copy block.',
+          required: ['key', 'title', 'body_html'],
+          properties: {
+            key: {type: 'string', description: 'CMS section identifier.'},
+            title: {type: 'string', description: 'Section heading.'},
+            body_html: {type: 'string', description: 'Sanitized HTML body.'},
+          },
+        },
+        BlogPostSummary: {
+          type: 'object',
+          description: 'Published productivity guide summary.',
+          required: ['id', 'slug', 'title', 'excerpt'],
+          properties: {
+            id: {type: 'string', description: 'Post identifier.'},
+            slug: {type: 'string', description: 'URL slug.'},
+            title: {type: 'string', description: 'Article title.'},
+            excerpt: {type: 'string', description: 'Short article summary.'},
+          },
+        },
+        TemplateSummary: {
+          type: 'object',
+          description: 'Published workspace workflow template summary.',
+          required: ['id', 'title', 'category', 'description', 'included_in_plan'],
+          properties: {
+            id: {type: 'string', description: 'Template identifier.'},
+            title: {type: 'string', description: 'Template display title.'},
+            category: {type: 'string', description: 'Workflow category.'},
+            description: {type: 'string', description: 'Template overview.'},
+            included_in_plan: {type: 'string', description: 'Minimum plan tier required.'},
           },
         },
         PublicCmsResponse: {
@@ -837,64 +940,186 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
             sections: {
               type: 'array',
               description: 'Published CMS copy blocks.',
-              items: {
-                type: 'object',
-                properties: {
-                  key: {type: 'string', description: 'CMS section identifier.'},
-                  title: {type: 'string', description: 'Section heading.'},
-                  body_html: {type: 'string', description: 'Sanitized HTML body.'},
-                },
-              },
+              items: {$ref: '#/components/schemas/CmsSection'},
             },
             posts: {
               type: 'array',
               description: 'Published productivity guides.',
-              items: {
-                type: 'object',
-                properties: {
-                  id: {type: 'string', description: 'Post identifier.'},
-                  slug: {type: 'string', description: 'URL slug.'},
-                  title: {type: 'string', description: 'Article title.'},
-                  excerpt: {type: 'string', description: 'Short article summary.'},
-                },
-              },
+              items: {$ref: '#/components/schemas/BlogPostSummary'},
             },
             templates: {
               type: 'array',
               description: 'Published workspace workflow templates.',
-              items: {
-                type: 'object',
-                properties: {
-                  id: {type: 'string', description: 'Template identifier.'},
-                  title: {type: 'string', description: 'Template display title.'},
-                  category: {type: 'string', description: 'Workflow category.'},
-                  description: {type: 'string', description: 'Template overview.'},
-                  included_in_plan: {type: 'string', description: 'Minimum plan tier required.'},
-                },
+              items: {$ref: '#/components/schemas/TemplateSummary'},
+            },
+          },
+        },
+        UserProfile: {
+          type: 'object',
+          description: 'Authenticated NexaDay user profile.',
+          required: ['id', 'email', 'displayName', 'role'],
+          properties: {
+            id: {type: 'string', description: 'Unique user ID.'},
+            email: {type: 'string', format: 'email', description: 'Account email address.'},
+            displayName: {type: 'string', description: 'User display name.'},
+            role: {type: 'string', description: 'Account role (e.g. customer, super_admin).'},
+            timezone: {type: 'string', description: 'Preferred IANA timezone.'},
+            theme: {type: 'string', enum: ['light', 'dark', 'system'], description: 'Preferred UI theme.'},
+            onboardingCompleted: {type: 'boolean', description: 'Whether initial onboarding finished.'},
+          },
+        },
+        EntitlementSummary: {
+          type: 'object',
+          description: 'Current trial or subscription entitlement limits and AI credit balance.',
+          required: ['planCode', 'accessState', 'hasProductivityAccess'],
+          properties: {
+            planCode: {type: 'string', enum: ['trial', 'plus', 'pro'], description: 'Active plan code.'},
+            accessState: {type: 'string', description: 'Current access state (e.g. trial_active, active_subscription, trial_expired).'},
+            hasProductivityAccess: {type: 'boolean', description: 'True if workspace write features are unlocked.'},
+            isTrial: {type: 'boolean', description: 'True when account is on the 168-hour trial.'},
+            aiCreditsBalance: {type: 'integer', description: 'Available monthly AI credits.'},
+            projectLimit: {type: 'integer', description: 'Maximum active projects allowed.'},
+            goalLimit: {type: 'integer', description: 'Maximum active goals allowed.'},
+            habitLimit: {type: 'integer', description: 'Maximum active habits allowed.'},
+          },
+        },
+        RegisterTrialRequest: {
+          type: 'object',
+          description: 'Create a new NexaDay account with automatic 168-hour no-card free trial.',
+          required: ['email', 'displayName', 'password', 'confirmPassword'],
+          additionalProperties: false,
+          properties: {
+            email: {type: 'string', format: 'email', maxLength: 160, description: 'Valid user email address.'},
+            displayName: {type: 'string', minLength: 2, maxLength: 80, description: 'Full display name.'},
+            password: {type: 'string', minLength: 8, maxLength: 128, description: 'Account password (min 8 characters).'},
+            confirmPassword: {type: 'string', minLength: 8, maxLength: 128, description: 'Must match password.'},
+          },
+        },
+        LoginRequest: {
+          type: 'object',
+          description: 'Sign in with email and password.',
+          required: ['email', 'password'],
+          additionalProperties: false,
+          properties: {
+            email: {type: 'string', format: 'email', maxLength: 160, description: 'Registered account email.'},
+            password: {type: 'string', minLength: 8, maxLength: 128, description: 'Account password.'},
+          },
+        },
+        AuthResponse: {
+          type: 'object',
+          description: 'Authentication session payload with bearer token, user profile, and entitlement.',
+          required: ['token', 'user', 'entitlement'],
+          properties: {
+            token: {type: 'string', description: 'Session bearer token.'},
+            isNewUser: {type: 'boolean', description: 'True when the account was newly created.'},
+            user: {$ref: '#/components/schemas/UserProfile'},
+            entitlement: {$ref: '#/components/schemas/EntitlementSummary'},
+          },
+        },
+        SessionCheckResponse: {
+          type: 'object',
+          description: 'Current session authentication status.',
+          required: ['authenticated'],
+          properties: {
+            authenticated: {type: 'boolean', description: 'True if a valid session cookie or bearer token is active.'},
+            sessionId: {type: 'string', description: 'Active session identifier if authenticated.'},
+            user: {$ref: '#/components/schemas/UserProfile'},
+            entitlement: {$ref: '#/components/schemas/EntitlementSummary'},
+          },
+        },
+        BillingStatusResponse: {
+          type: 'object',
+          description: 'Current entitlement, approved exchange rate, paid plan catalog, and Paystack order history.',
+          required: ['entitlement', 'plans', 'orders', 'paystackConfigured'],
+          properties: {
+            entitlement: {$ref: '#/components/schemas/EntitlementSummary'},
+            exchangeRate: {$ref: '#/components/schemas/ExchangeRateInfo'},
+            plans: {
+              type: 'array',
+              description: 'Paid subscription tiers.',
+              items: {$ref: '#/components/schemas/PlanSummary'},
+            },
+            orders: {
+              type: 'array',
+              description: 'User Paystack payment orders.',
+              items: {type: 'object', description: 'Payment order summary record.'},
+            },
+            paystackConfigured: {type: 'boolean', description: 'True if server Paystack secret key is set.'},
+          },
+        },
+        BillingQuoteRequest: {
+          type: 'object',
+          description: 'Request a 15-minute rate-locked USD/GHS payment quotation.',
+          required: ['planCode', 'billingInterval'],
+          additionalProperties: false,
+          properties: {
+            planCode: {type: 'string', enum: ['plus', 'pro'], description: 'Target subscription tier.'},
+            billingInterval: {type: 'string', enum: ['monthly', 'annual'], description: 'Billing cadence.'},
+            couponCode: {type: 'string', maxLength: 32, description: 'Optional promotional coupon code.'},
+          },
+        },
+        BillingQuoteResponse: {
+          type: 'object',
+          description: 'Rate-locked USD and GHS checkout quotation.',
+          required: ['quotation'],
+          properties: {
+            quotation: {
+              type: 'object',
+              description: 'Quotation breakdown with locked GHS amount and expiration.',
+              required: ['id', 'planCode', 'billingInterval', 'finalUsdCents', 'payableGhs'],
+              properties: {
+                id: {type: 'string', description: 'Quotation identifier.'},
+                planCode: {type: 'string', enum: ['plus', 'pro'], description: 'Target plan code.'},
+                billingInterval: {type: 'string', enum: ['monthly', 'annual'], description: 'Billing interval.'},
+                usdBaseCents: {type: 'integer', description: 'Base USD amount in cents.'},
+                usdDiscountCents: {type: 'integer', description: 'Coupon discount in USD cents.'},
+                finalUsdCents: {type: 'integer', description: 'Final payable USD in cents.'},
+                appliedRate: {type: 'number', description: 'Locked USD-to-GHS rate.'},
+                payableGhs: {type: 'number', description: 'Final payable amount in Ghana Cedis.'},
+                expiresAt: {type: 'string', format: 'date-time', description: 'Lock expiration timestamp.'},
               },
             },
           },
         },
+        SubtaskItem: {
+          type: 'object',
+          description: 'Nested checklist step inside a task.',
+          required: ['id', 'title', 'completed'],
+          properties: {
+            id: {type: 'string', description: 'Subtask identifier.'},
+            title: {type: 'string', description: 'Subtask text.'},
+            completed: {type: 'boolean', description: 'True when checked off.'},
+          },
+        },
         TaskItem: {
           type: 'object',
-          description: 'Workspace task with optional scheduling, priority, duration, and alarm time.',
+          description: 'Workspace task with optional scheduling, priority, duration, Top 3 pin, and alarm time.',
           required: ['id', 'title', 'status', 'priority'],
           properties: {
             id: {type: 'string', description: 'Unique task identifier.'},
             title: {type: 'string', description: 'Task title.'},
             description: {type: 'string', description: 'Optional task notes.'},
-            status: {type: 'string', enum: ['todo', 'in_progress', 'done'], description: 'Workflow status.'},
+            category: {type: 'string', description: 'Task category label.'},
             priority: {
               type: 'string',
               enum: ['critical', 'high', 'medium', 'low'],
               description: 'Task urgency level.',
             },
-            due_date: {type: ['string', 'null'], description: 'Target due date (YYYY-MM-DD).'},
-            scheduled_time: {
-              type: ['string', 'null'],
+            status: {
+              type: 'string',
+              enum: ['pending', 'in_progress', 'completed', 'postponed', 'cancelled', 'archived'],
+              description: 'Workflow status.',
+            },
+            dueDate: {type: 'string', description: 'Optional target due date (YYYY-MM-DD).'},
+            scheduledTime: {
+              type: 'string',
               description: 'Optional scheduled perform time in HH:MM 24h format for local alarm triggers.',
             },
-            estimated_minutes: {type: ['integer', 'null'], description: 'Estimated work duration in minutes.'},
+            estimatedMinutes: {type: 'integer', description: 'Estimated work duration in minutes.'},
+            isTopPriority: {type: 'boolean', description: 'True if pinned to daily Top 3 priorities.'},
+            linkedProjectId: {type: 'string', description: 'Optional linked project ID.'},
+            linkedGoalId: {type: 'string', description: 'Optional linked goal ID.'},
+            linkedIdeaId: {type: 'string', description: 'Optional source Idea Vault ID.'},
           },
         },
         CreateTaskRequest: {
@@ -904,16 +1129,32 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           additionalProperties: false,
           properties: {
             title: {type: 'string', minLength: 1, maxLength: 240, description: 'Actionable task title.'},
-            description: {type: 'string', maxLength: 4000, description: 'Optional detailed notes.'},
+            description: {type: 'string', maxLength: 5000, description: 'Optional detailed notes.'},
+            category: {type: 'string', maxLength: 80, description: 'Optional category label (defaults to General).'},
             priority: {
               type: 'string',
               enum: ['critical', 'high', 'medium', 'low'],
               description: 'Priority classification (defaults to medium).',
             },
+            status: {
+              type: 'string',
+              enum: ['pending', 'in_progress', 'completed', 'postponed', 'cancelled', 'archived'],
+              description: 'Initial workflow status (defaults to pending).',
+            },
             dueDate: {type: 'string', description: 'Optional due date (YYYY-MM-DD).'},
             scheduledTime: {type: 'string', description: 'Optional exact perform time (HH:MM) for alarm alerts.'},
-            estimatedMinutes: {type: ['integer', 'null'], minimum: 0, description: 'Estimated effort in minutes.'},
-            projectId: {type: ['string', 'null'], description: 'Optional parent project ID.'},
+            estimatedMinutes: {type: 'integer', minimum: 0, maximum: 1440, description: 'Estimated effort in minutes.'},
+            isTopPriority: {type: 'boolean', description: 'Pin to daily Top 3 priorities.'},
+            linkedProjectId: {type: 'string', description: 'Optional linked project ID.'},
+            linkedGoalId: {type: 'string', description: 'Optional linked goal ID.'},
+            linkedIdeaId: {type: 'string', description: 'Optional source Idea Vault ID.'},
+            recurrenceRule: {type: 'string', enum: ['daily', 'weekly', 'monthly'], description: 'Optional recurrence interval.'},
+            reminderAt: {type: 'string', format: 'date-time', description: 'Optional ISO timestamp for reminder alert.'},
+            subtasks: {
+              type: 'array',
+              description: 'Optional checklist subtasks.',
+              items: {$ref: '#/components/schemas/SubtaskItem'},
+            },
           },
         },
         UpdateTaskRequest: {
@@ -922,10 +1163,17 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           additionalProperties: false,
           properties: {
             title: {type: 'string', minLength: 1, maxLength: 240, description: 'Updated task title.'},
-            status: {type: 'string', enum: ['todo', 'in_progress', 'done'], description: 'Updated workflow state.'},
+            description: {type: 'string', maxLength: 5000, description: 'Updated notes.'},
+            status: {
+              type: 'string',
+              enum: ['pending', 'in_progress', 'completed', 'postponed', 'cancelled', 'archived'],
+              description: 'Updated workflow state.',
+            },
             priority: {type: 'string', enum: ['critical', 'high', 'medium', 'low'], description: 'Updated priority.'},
-            scheduledTime: {type: ['string', 'null'], description: 'Updated alarm/perform time (HH:MM) or null.'},
-            estimatedMinutes: {type: ['integer', 'null'], minimum: 0, description: 'Updated duration in minutes or null.'},
+            dueDate: {type: 'string', description: 'Updated due date (YYYY-MM-DD).'},
+            scheduledTime: {type: 'string', description: 'Updated alarm/perform time (HH:MM).'},
+            estimatedMinutes: {type: 'integer', minimum: 0, maximum: 1440, description: 'Updated duration in minutes.'},
+            isTopPriority: {type: 'boolean', description: 'Toggle Top 3 priority pin.'},
           },
         },
         TaskListResponse: {
@@ -946,26 +1194,69 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
         },
         IdeaItem: {
           type: 'object',
-          description: 'Captured or elaborated Idea Vault item.',
-          required: ['id', 'title', 'category', 'stage'],
+          description: 'Captured or AI-elaborated Idea Vault item.',
+          required: ['id', 'title', 'rawText', 'category', 'stage'],
           properties: {
             id: {type: 'string', description: 'Unique idea identifier.'},
             title: {type: 'string', description: 'Idea headline.'},
+            rawText: {type: 'string', description: 'Original captured thought or voice transcript.'},
+            description: {type: 'string', description: 'Expanded summary or elaboration.'},
             category: {type: 'string', description: 'Idea domain category.'},
-            stage: {type: 'string', description: 'Maturity stage (captured, exploring, validated, archived).'},
-            raw_notes: {type: 'string', description: 'Original captured thought or voice transcript.'},
+            stage: {type: 'string', description: 'Maturity stage (e.g. Captured, Exploring, In Development, Validated).'},
+            priority: {type: 'string', enum: ['critical', 'high', 'medium', 'low'], description: 'Idea priority.'},
+            feasibilityScore: {type: 'integer', minimum: 1, maximum: 5, description: 'Feasibility score (1-5).'},
+            impactScore: {type: 'integer', minimum: 1, maximum: 5, description: 'Impact score (1-5).'},
           },
         },
         CreateIdeaRequest: {
           type: 'object',
           description: 'Payload to capture a new spontaneous idea in Idea Vault.',
-          required: ['title'],
+          required: ['rawText'],
           additionalProperties: false,
           properties: {
-            title: {type: 'string', minLength: 1, maxLength: 240, description: 'Idea title.'},
-            rawNotes: {type: 'string', maxLength: 8000, description: 'Spontaneous text or dictated notes.'},
-            category: {type: 'string', description: 'Category label (e.g. Product, Business, Study).'},
-            stage: {type: 'string', description: 'Initial maturity stage (defaults to captured).'},
+            rawText: {type: 'string', minLength: 1, maxLength: 15000, description: 'Spontaneous text or voice transcript.'},
+            title: {type: 'string', maxLength: 240, description: 'Optional headline (auto-derived from rawText if omitted).'},
+            description: {type: 'string', maxLength: 15000, description: 'Optional detailed elaboration.'},
+            category: {type: 'string', maxLength: 100, description: 'Category label (defaults to Other).'},
+            stage: {type: 'string', maxLength: 80, description: 'Initial maturity stage (defaults to Captured).'},
+            priority: {type: 'string', enum: ['critical', 'high', 'medium', 'low'], description: 'Priority level.'},
+            feasibilityScore: {type: 'integer', minimum: 1, maximum: 5, description: 'Feasibility rating from 1 to 5.'},
+            impactScore: {type: 'integer', minimum: 1, maximum: 5, description: 'Impact rating from 1 to 5.'},
+          },
+        },
+        UpdateIdeaRequest: {
+          type: 'object',
+          description: 'Partial update payload for an Idea Vault record.',
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', maxLength: 240, description: 'Updated idea title.'},
+            rawText: {type: 'string', minLength: 1, maxLength: 15000, description: 'Updated raw idea text.'},
+            description: {type: 'string', maxLength: 15000, description: 'Updated elaboration description.'},
+            category: {type: 'string', maxLength: 100, description: 'Updated category.'},
+            stage: {type: 'string', maxLength: 80, description: 'Updated maturity stage.'},
+            priority: {type: 'string', enum: ['critical', 'high', 'medium', 'low'], description: 'Updated priority.'},
+          },
+        },
+        ConvertIdeaRequest: {
+          type: 'object',
+          description: 'Target workspace entity type for converting an Idea Vault item.',
+          required: ['target'],
+          additionalProperties: false,
+          properties: {
+            target: {
+              type: 'string',
+              enum: ['project', 'task', 'goal', 'event'],
+              description: 'Entity type to spawn from this idea while preserving the original idea.',
+            },
+          },
+        },
+        ConvertIdeaResponse: {
+          type: 'object',
+          description: 'Confirmation of the entity created from an idea.',
+          required: ['createdType', 'id'],
+          properties: {
+            createdType: {type: 'string', enum: ['project', 'task', 'goal', 'event'], description: 'Spawned entity type.'},
+            id: {type: 'string', description: 'Newly created entity ID.'},
           },
         },
         IdeaListResponse: {
@@ -976,82 +1267,463 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
             ideas: {type: 'array', items: {$ref: '#/components/schemas/IdeaItem'}, description: 'Idea records.'},
           },
         },
-        CalendarBlockItem: {
+        IdeaMutationResponse: {
           type: 'object',
-          description: 'Scheduled time block on the hourly calendar.',
-          required: ['id', 'title', 'block_date', 'start_time', 'end_time'],
+          description: 'Response returning the created or updated Idea Vault record.',
+          required: ['idea'],
           properties: {
-            id: {type: 'string', description: 'Unique calendar block ID.'},
-            title: {type: 'string', description: 'Event or block title.'},
-            block_date: {type: 'string', description: 'Date (YYYY-MM-DD).'},
-            start_time: {type: 'string', description: 'Start time in HH:MM format.'},
-            end_time: {type: 'string', description: 'End time in HH:MM format.'},
-            location: {type: ['string', 'null'], description: 'Optional physical or virtual event location.'},
+            idea: {$ref: '#/components/schemas/IdeaItem'},
           },
         },
-        CreateCalendarBlockRequest: {
+        MilestoneItem: {
           type: 'object',
-          description: 'Payload to schedule a calendar time block.',
-          required: ['title', 'blockDate', 'startTime', 'endTime'],
+          description: 'Milestone checkpoint inside a project or goal.',
+          required: ['id', 'title', 'completed'],
+          properties: {
+            id: {type: 'string', description: 'Milestone ID.'},
+            title: {type: 'string', description: 'Milestone title.'},
+            dueDate: {type: 'string', description: 'Optional target date (YYYY-MM-DD).'},
+            completed: {type: 'boolean', description: 'True when completed.'},
+          },
+        },
+        ProjectItem: {
+          type: 'object',
+          description: 'Workspace project with objectives, status, and milestones.',
+          required: ['id', 'name', 'status', 'priority'],
+          properties: {
+            id: {type: 'string', description: 'Unique project ID.'},
+            name: {type: 'string', description: 'Project name.'},
+            description: {type: 'string', description: 'Project summary.'},
+            objectives: {type: 'string', description: 'Key deliverables and objectives.'},
+            status: {type: 'string', enum: ['planning', 'active', 'on_hold', 'completed', 'archived'], description: 'Project status.'},
+            priority: {type: 'string', enum: ['critical', 'high', 'medium', 'low'], description: 'Project priority.'},
+            milestones: {type: 'array', items: {$ref: '#/components/schemas/MilestoneItem'}, description: 'Project milestones.'},
+          },
+        },
+        CreateProjectRequest: {
+          type: 'object',
+          description: 'Create a new project.',
+          required: ['name'],
           additionalProperties: false,
           properties: {
-            title: {type: 'string', minLength: 1, maxLength: 200, description: 'Block title.'},
-            blockDate: {type: 'string', description: 'Date in YYYY-MM-DD format.'},
-            startTime: {type: 'string', description: 'Start time in HH:MM format.'},
-            endTime: {type: 'string', description: 'End time in HH:MM format.'},
-            location: {type: 'string', maxLength: 240, description: 'Optional location string.'},
+            name: {type: 'string', minLength: 1, maxLength: 200, description: 'Project name.'},
+            description: {type: 'string', maxLength: 5000, description: 'Project details.'},
+            objectives: {type: 'string', maxLength: 3000, description: 'Core objectives.'},
+            priority: {type: 'string', enum: ['critical', 'high', 'medium', 'low'], description: 'Priority level.'},
+            status: {type: 'string', enum: ['planning', 'active', 'on_hold', 'completed', 'archived'], description: 'Initial status.'},
+            deadline: {type: 'string', description: 'Optional target deadline (YYYY-MM-DD).'},
           },
         },
-        CalendarBlockListResponse: {
+        ProjectListResponse: {
           type: 'object',
-          description: 'Scheduled calendar time blocks.',
-          required: ['blocks'],
+          description: 'User project collection.',
+          required: ['projects'],
           properties: {
-            blocks: {
+            projects: {type: 'array', items: {$ref: '#/components/schemas/ProjectItem'}, description: 'Project records.'},
+          },
+        },
+        ProjectMutationResponse: {
+          type: 'object',
+          description: 'Created project response.',
+          required: ['project'],
+          properties: {
+            project: {$ref: '#/components/schemas/ProjectItem'},
+          },
+        },
+        GoalItem: {
+          type: 'object',
+          description: 'Measurable personal or team goal.',
+          required: ['id', 'title', 'timeframe', 'numericTarget', 'numericCurrent', 'status'],
+          properties: {
+            id: {type: 'string', description: 'Unique goal ID.'},
+            title: {type: 'string', description: 'Goal title.'},
+            description: {type: 'string', description: 'Goal context.'},
+            category: {type: 'string', description: 'Goal category.'},
+            timeframe: {type: 'string', enum: ['daily', 'weekly', 'monthly', 'quarterly', 'annual', 'custom'], description: 'Goal horizon.'},
+            numericTarget: {type: 'number', description: 'Target numeric value.'},
+            numericCurrent: {type: 'number', description: 'Current achieved value.'},
+            unitLabel: {type: 'string', description: 'Unit label (e.g. %, hours, km).'},
+            status: {type: 'string', enum: ['active', 'completed', 'paused', 'archived'], description: 'Goal status.'},
+          },
+        },
+        CreateGoalRequest: {
+          type: 'object',
+          description: 'Create a measurable goal.',
+          required: ['title'],
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 200, description: 'Goal title.'},
+            description: {type: 'string', maxLength: 3000, description: 'Goal details.'},
+            category: {type: 'string', maxLength: 80, description: 'Category label.'},
+            timeframe: {type: 'string', enum: ['daily', 'weekly', 'monthly', 'quarterly', 'annual', 'custom'], description: 'Timeframe.'},
+            numericTarget: {type: 'number', minimum: 1, description: 'Target numeric value (defaults to 100).'},
+            numericCurrent: {type: 'number', minimum: 0, description: 'Starting progress value (defaults to 0).'},
+            unitLabel: {type: 'string', maxLength: 30, description: 'Unit label (defaults to %).'},
+          },
+        },
+        GoalListResponse: {
+          type: 'object',
+          description: 'User goals list.',
+          required: ['goals'],
+          properties: {
+            goals: {type: 'array', items: {$ref: '#/components/schemas/GoalItem'}, description: 'Goal records.'},
+          },
+        },
+        GoalMutationResponse: {
+          type: 'object',
+          description: 'Created goal response.',
+          required: ['goal'],
+          properties: {
+            goal: {$ref: '#/components/schemas/GoalItem'},
+          },
+        },
+        HabitItem: {
+          type: 'object',
+          description: 'Recurring daily or weekday habit streak tracker.',
+          required: ['id', 'title', 'scheduleType', 'completedDates'],
+          properties: {
+            id: {type: 'string', description: 'Unique habit ID.'},
+            title: {type: 'string', description: 'Habit name.'},
+            category: {type: 'string', description: 'Habit category.'},
+            scheduleType: {type: 'string', enum: ['daily', 'weekdays', 'weekly_target'], description: 'Schedule cadence.'},
+            scheduledDays: {type: 'array', items: {type: 'integer'}, description: 'Weekday numbers (0=Sun..6=Sat).'},
+            weeklyTarget: {type: 'integer', description: 'Weekly completion target.'},
+            completedDates: {type: 'array', items: {type: 'string'}, description: 'Logged completion dates (YYYY-MM-DD).'},
+          },
+        },
+        CreateHabitRequest: {
+          type: 'object',
+          description: 'Create a tracked habit.',
+          required: ['title'],
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 160, description: 'Habit title.'},
+            category: {type: 'string', maxLength: 80, description: 'Category label.'},
+            scheduleType: {type: 'string', enum: ['daily', 'weekdays', 'weekly_target'], description: 'Habit cadence.'},
+            scheduledDays: {type: 'array', items: {type: 'integer', minimum: 0, maximum: 6}, description: 'Active days of week (0-6).'},
+            weeklyTarget: {type: 'integer', minimum: 1, maximum: 7, description: 'Target completions per week.'},
+            reminderTime: {type: 'string', description: 'Optional reminder HH:MM time.'},
+          },
+        },
+        HabitListResponse: {
+          type: 'object',
+          description: 'User habits collection.',
+          required: ['habits'],
+          properties: {
+            habits: {type: 'array', items: {$ref: '#/components/schemas/HabitItem'}, description: 'Habit records.'},
+          },
+        },
+        HabitMutationResponse: {
+          type: 'object',
+          description: 'Created habit response.',
+          required: ['habit'],
+          properties: {
+            habit: {$ref: '#/components/schemas/HabitItem'},
+          },
+        },
+        NoteItem: {
+          type: 'object',
+          description: 'Sanitized rich-text workspace note.',
+          required: ['id', 'title', 'contentHtml', 'category'],
+          properties: {
+            id: {type: 'string', description: 'Unique note ID.'},
+            title: {type: 'string', description: 'Note title.'},
+            contentHtml: {type: 'string', description: 'Sanitized rich-text HTML body.'},
+            category: {type: 'string', description: 'Note category.'},
+            isPinned: {type: 'boolean', description: 'True when pinned.'},
+          },
+        },
+        CreateNoteRequest: {
+          type: 'object',
+          description: 'Create a sanitized rich-text note.',
+          required: ['title'],
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 200, description: 'Note title.'},
+            contentHtml: {type: 'string', maxLength: 40000, description: 'Rich-text HTML body (sanitized server-side).'},
+            category: {type: 'string', maxLength: 80, description: 'Category label.'},
+            isPinned: {type: 'boolean', description: 'Pin note to top.'},
+          },
+        },
+        NoteListResponse: {
+          type: 'object',
+          description: 'User notes list.',
+          required: ['notes'],
+          properties: {
+            notes: {type: 'array', items: {$ref: '#/components/schemas/NoteItem'}, description: 'Note records.'},
+          },
+        },
+        NoteMutationResponse: {
+          type: 'object',
+          description: 'Created note response.',
+          required: ['note'],
+          properties: {
+            note: {$ref: '#/components/schemas/NoteItem'},
+          },
+        },
+        JournalEntryItem: {
+          type: 'object',
+          description: 'Private daily reflection journal entry (never transmitted to unpaid external AI tiers).',
+          required: ['id', 'entryDate', 'period'],
+          properties: {
+            id: {type: 'string', description: 'Unique journal entry ID.'},
+            entryDate: {type: 'string', description: 'Entry date (YYYY-MM-DD).'},
+            period: {type: 'string', enum: ['morning', 'evening', 'daily'], description: 'Journal reflection period.'},
+            mood: {type: 'string', description: 'Recorded mood.'},
+            achievements: {type: 'string', description: 'Daily wins and achievements.'},
+            lessons: {type: 'string', description: 'Key lessons learned.'},
+            reflection: {type: 'string', description: 'Free-form personal reflection.'},
+          },
+        },
+        CreateJournalEntryRequest: {
+          type: 'object',
+          description: 'Save a private daily journal reflection.',
+          required: ['entryDate'],
+          additionalProperties: false,
+          properties: {
+            entryDate: {type: 'string', description: 'Entry date in YYYY-MM-DD format.'},
+            period: {type: 'string', enum: ['morning', 'evening', 'daily'], description: 'Reflection period.'},
+            mood: {type: 'string', maxLength: 40, description: 'Mood summary.'},
+            achievements: {type: 'string', maxLength: 5000, description: 'Notable wins.'},
+            challenges: {type: 'string', maxLength: 5000, description: 'Blockers faced.'},
+            lessons: {type: 'string', maxLength: 5000, description: 'Key takeaways.'},
+            reflection: {type: 'string', maxLength: 10000, description: 'Full reflection notes.'},
+          },
+        },
+        JournalListResponse: {
+          type: 'object',
+          description: 'Private daily journal entries.',
+          required: ['entries'],
+          properties: {
+            entries: {type: 'array', items: {$ref: '#/components/schemas/JournalEntryItem'}, description: 'Journal entries.'},
+          },
+        },
+        JournalMutationResponse: {
+          type: 'object',
+          description: 'Created journal entry response.',
+          required: ['entry'],
+          properties: {
+            entry: {$ref: '#/components/schemas/JournalEntryItem'},
+          },
+        },
+        CalendarEventItem: {
+          type: 'object',
+          description: 'Scheduled time block on the hourly calendar.',
+          required: ['id', 'title', 'startAt', 'endAt'],
+          properties: {
+            id: {type: 'string', description: 'Unique calendar event ID.'},
+            title: {type: 'string', description: 'Event or block title.'},
+            description: {type: 'string', description: 'Optional event notes.'},
+            location: {type: 'string', description: 'Optional physical or virtual event location.'},
+            startAt: {type: 'string', format: 'date-time', description: 'ISO 8601 start timestamp.'},
+            endAt: {type: 'string', format: 'date-time', description: 'ISO 8601 end timestamp.'},
+            allDay: {type: 'boolean', description: 'True for all-day events.'},
+            category: {type: 'string', description: 'Event category label.'},
+          },
+        },
+        CreateCalendarEventRequest: {
+          type: 'object',
+          description: 'Payload to schedule a calendar time block.',
+          required: ['title', 'startAt', 'endAt'],
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 200, description: 'Event title.'},
+            description: {type: 'string', maxLength: 3000, description: 'Optional description.'},
+            location: {type: 'string', maxLength: 300, description: 'Optional physical or virtual location.'},
+            startAt: {type: 'string', format: 'date-time', description: 'ISO 8601 start timestamp.'},
+            endAt: {type: 'string', format: 'date-time', description: 'ISO 8601 end timestamp.'},
+            allDay: {type: 'boolean', description: 'True if this is an all-day event.'},
+            category: {type: 'string', maxLength: 80, description: 'Event category (defaults to Schedule).'},
+          },
+        },
+        UpdateCalendarEventRequest: {
+          type: 'object',
+          description: 'Partial update payload for a scheduled calendar event.',
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 200, description: 'Updated event title.'},
+            description: {type: 'string', maxLength: 3000, description: 'Updated description.'},
+            location: {type: 'string', maxLength: 300, description: 'Updated physical or virtual location.'},
+            startAt: {type: 'string', format: 'date-time', description: 'Updated start timestamp.'},
+            endAt: {type: 'string', format: 'date-time', description: 'Updated end timestamp.'},
+            allDay: {type: 'boolean', description: 'Updated all-day flag.'},
+            category: {type: 'string', maxLength: 80, description: 'Updated category.'},
+          },
+        },
+        CalendarEventListResponse: {
+          type: 'object',
+          description: 'Scheduled calendar events.',
+          required: ['events'],
+          properties: {
+            events: {
               type: 'array',
-              items: {$ref: '#/components/schemas/CalendarBlockItem'},
-              description: 'Array of time-blocked events.',
+              items: {$ref: '#/components/schemas/CalendarEventItem'},
+              description: 'Array of scheduled calendar events.',
+            },
+          },
+        },
+        CalendarEventMutationResponse: {
+          type: 'object',
+          description: 'Created or updated calendar event response.',
+          required: ['event'],
+          properties: {
+            event: {$ref: '#/components/schemas/CalendarEventItem'},
+          },
+        },
+        FocusSessionItem: {
+          type: 'object',
+          description: 'Recorded Pomodoro focus or break session.',
+          required: ['id', 'mode', 'plannedMinutes', 'actualMinutes', 'startedAt', 'completed'],
+          properties: {
+            id: {type: 'string', description: 'Unique focus session ID.'},
+            mode: {type: 'string', enum: ['focus', 'short_break', 'long_break'], description: 'Timer mode.'},
+            plannedMinutes: {type: 'integer', description: 'Configured duration in minutes.'},
+            actualMinutes: {type: 'integer', description: 'Elapsed focused minutes.'},
+            category: {type: 'string', description: 'Session category.'},
+            startedAt: {type: 'string', format: 'date-time', description: 'Session start timestamp.'},
+            endedAt: {type: 'string', format: 'date-time', description: 'Session completion timestamp.'},
+            completed: {type: 'boolean', description: 'True when completed without aborting early.'},
+          },
+        },
+        CreateFocusSessionRequest: {
+          type: 'object',
+          description: 'Log a Pomodoro focus or break session.',
+          required: ['mode', 'plannedMinutes', 'actualMinutes', 'startedAt'],
+          additionalProperties: false,
+          properties: {
+            mode: {type: 'string', enum: ['focus', 'short_break', 'long_break'], description: 'Timer mode.'},
+            plannedMinutes: {type: 'integer', minimum: 1, maximum: 240, description: 'Planned duration in minutes.'},
+            actualMinutes: {type: 'integer', minimum: 0, maximum: 240, description: 'Completed minutes.'},
+            category: {type: 'string', maxLength: 80, description: 'Category label (defaults to Deep Work).'},
+            linkedTaskId: {type: 'string', description: 'Optional linked task ID.'},
+            linkedProjectId: {type: 'string', description: 'Optional linked project ID.'},
+            startedAt: {type: 'string', format: 'date-time', description: 'ISO start timestamp.'},
+            endedAt: {type: 'string', format: 'date-time', description: 'Optional ISO end timestamp.'},
+            completed: {type: 'boolean', description: 'Whether the session finished completely.'},
+          },
+        },
+        FocusSessionListResponse: {
+          type: 'object',
+          description: 'Recent Pomodoro focus sessions.',
+          required: ['sessions'],
+          properties: {
+            sessions: {type: 'array', items: {$ref: '#/components/schemas/FocusSessionItem'}, description: 'Focus session records.'},
+          },
+        },
+        CreateFocusSessionResponse: {
+          type: 'object',
+          description: 'Created focus session identifier.',
+          required: ['id'],
+          properties: {
+            id: {type: 'string', description: 'Newly created focus session ID.'},
+          },
+        },
+        AppliedTemplateSnapshot: {
+          type: 'object',
+          description: 'Snapshot of workspace items generated by an applied template.',
+          required: ['templateId', 'title', 'appliedAt', 'projectIds', 'taskIds', 'habitIds'],
+          properties: {
+            templateId: {type: 'string', description: 'Applied template ID.'},
+            title: {type: 'string', description: 'Template title.'},
+            appliedAt: {type: 'string', format: 'date-time', description: 'Application timestamp.'},
+            projectIds: {type: 'array', items: {type: 'string'}, description: 'Generated project IDs.'},
+            taskIds: {type: 'array', items: {type: 'string'}, description: 'Generated task IDs.'},
+            habitIds: {type: 'array', items: {type: 'string'}, description: 'Generated habit IDs.'},
+          },
+        },
+        TemplateState: {
+          type: 'object',
+          description: 'User default template preference and rollback history.',
+          required: ['defaultTemplateId', 'defaultTemplateTitle', 'appliedHistory'],
+          properties: {
+            defaultTemplateId: {type: 'string', description: 'Saved default template ID (clean or template ID).'},
+            defaultTemplateTitle: {type: 'string', description: 'Saved default template title.'},
+            activeTemplate: {$ref: '#/components/schemas/AppliedTemplateSnapshot'},
+            previousTemplateId: {type: 'string', description: 'Previously active template ID if available.'},
+            previousTemplateTitle: {type: 'string', description: 'Previously active template title if available.'},
+            appliedHistory: {
+              type: 'array',
+              description: 'Recent applied template snapshots.',
+              items: {$ref: '#/components/schemas/AppliedTemplateSnapshot'},
             },
           },
         },
         TemplateStateResponse: {
           type: 'object',
-          description: 'Current active template, previous backup snapshot, and saved default template state.',
-          required: ['state'],
+          description: 'Current active template, previous snapshot, and saved default template state.',
+          required: ['templateState'],
           properties: {
-            state: {
-              type: 'object',
-              description: 'Workspace template configuration state.',
-              properties: {
-                activeTemplateId: {type: ['string', 'null'], description: 'Currently active template ID.'},
-                previousTemplateId: {type: ['string', 'null'], description: 'Previously active template ID.'},
-                defaultTemplateId: {type: ['string', 'null'], description: 'Saved preferred default template ID.'},
-              },
-            },
+            templateState: {$ref: '#/components/schemas/TemplateState'},
           },
         },
-        LocalInsightsRequest: {
+        SetDefaultTemplateRequest: {
           type: 'object',
-          description: 'Optional workspace context date for deterministic offline productivity analysis.',
+          description: 'Select a preferred default template (or clean) to restore anytime.',
+          required: ['templateId'],
           additionalProperties: false,
           properties: {
-            date: {type: 'string', description: 'Target ISO date (YYYY-MM-DD) for daily prioritization.'},
+            templateId: {type: 'string', minLength: 1, maxLength: 100, description: 'Template ID or clean.'},
+          },
+        },
+        TemplateActionResponse: {
+          type: 'object',
+          description: 'Updated template state after setting default, applying, or reverting.',
+          required: ['ok', 'templateState'],
+          properties: {
+            ok: {type: 'boolean', description: 'True when action succeeded.'},
+            projectId: {type: 'string', description: 'Created project ID when applying a template.'},
+            removedCount: {type: 'integer', description: 'Number of template-created items removed on revert.'},
+            templateState: {$ref: '#/components/schemas/TemplateState'},
+          },
+        },
+        LocalInsightPriority: {
+          type: 'object',
+          description: 'Recommended high-priority pending task.',
+          required: ['id', 'title', 'priority'],
+          properties: {
+            id: {type: 'string', description: 'Task ID.'},
+            title: {type: 'string', description: 'Task title.'},
+            priority: {type: 'string', description: 'Priority level.'},
+            dueDate: {type: 'string', description: 'Due date if set.'},
+          },
+        },
+        LocalInsightConflict: {
+          type: 'object',
+          description: 'Detected time-slot collision between tasks scheduled at the same hour.',
+          required: ['time', 'tasks'],
+          properties: {
+            time: {type: 'string', description: 'Conflicting HH:MM time slot.'},
+            tasks: {type: 'array', items: {type: 'string'}, description: 'Titles of overlapping tasks.'},
           },
         },
         LocalInsightsResponse: {
           type: 'object',
           description: 'Deterministic Mode A analysis produced without external AI credit usage.',
-          required: ['topPriorities', 'recommendations'],
+          required: ['mode', 'creditsConsumed', 'summary', 'topPriorities', 'conflicts', 'recommendations'],
           properties: {
+            mode: {type: 'string', enum: ['local_rule_based'], description: 'Rule-based analysis mode.'},
+            creditsConsumed: {type: 'integer', description: 'Always 0 credits.'},
+            summary: {
+              type: 'object',
+              description: 'Workload summary metrics.',
+              required: ['pendingCount', 'overdueCount', 'todayEstimatedMinutes'],
+              properties: {
+                pendingCount: {type: 'integer', description: 'Total pending tasks.'},
+                overdueCount: {type: 'integer', description: 'Total overdue tasks.'},
+                todayEstimatedMinutes: {type: 'integer', description: 'Total scheduled minutes today.'},
+                activeHabitsCount: {type: 'integer', description: 'Active habit count.'},
+                unreviewedIdeasCount: {type: 'integer', description: 'Captured ideas awaiting review.'},
+              },
+            },
             topPriorities: {
               type: 'array',
-              items: {type: 'string'},
-              description: 'Top 3 suggested tasks or priorities.',
+              items: {$ref: '#/components/schemas/LocalInsightPriority'},
+              description: 'Top 3 suggested tasks.',
             },
-            schedulingConflicts: {
+            conflicts: {
               type: 'array',
-              items: {type: 'string'},
-              description: 'Detected calendar block overlaps.',
+              items: {$ref: '#/components/schemas/LocalInsightConflict'},
+              description: 'Detected same-time task overlaps.',
             },
             recommendations: {
               type: 'array',
@@ -1063,30 +1735,73 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
         AiGenerateRequest: {
           type: 'object',
           description: 'Request payload for privacy-guarded Gemini planning or Idea Vault elaboration.',
-          required: ['operationType'],
+          required: ['operationType', 'genericTopic', 'operationId'],
           additionalProperties: false,
           properties: {
             operationType: {
               type: 'string',
-              enum: ['daily_plan', 'idea_development', 'weekly_review', 'project_breakdown'],
+              enum: [
+                'chat',
+                'task_breakdown',
+                'daily_schedule',
+                'idea_development',
+                'weekly_review',
+                'project_roadmap',
+                'research_assistance',
+                'business_analysis',
+              ],
               description: 'Type of structured AI planning operation to execute.',
             },
-            ideaId: {type: 'string', description: 'Target Idea ID when operationType is idea_development.'},
-            promptContext: {
+            genericTopic: {
               type: 'string',
-              maxLength: 4000,
-              description: 'Non-sensitive context or focus objectives for planning.',
+              minLength: 3,
+              maxLength: 1200,
+              description: 'Privacy-safe topic, idea summary, or planning prompt (free of PII or private journals).',
             },
+            operationId: {
+              type: 'string',
+              minLength: 6,
+              maxLength: 80,
+              description: 'Client-generated idempotency key to prevent duplicate credit deductions.',
+            },
+          },
+        },
+        AiActionStep: {
+          type: 'object',
+          description: 'Concrete sequential step proposed by NexaDay AI.',
+          required: ['title'],
+          properties: {
+            title: {type: 'string', description: 'Action step title.'},
+            estimatedMinutes: {type: 'integer', description: 'Suggested effort in minutes.'},
+            priority: {type: 'string', description: 'Suggested priority.'},
           },
         },
         AiGenerateResponse: {
           type: 'object',
           description: 'Structured JSON blueprint returned by NexaDay controlled AI planning.',
-          required: ['ok', 'result'],
+          required: ['id', 'mode', 'model', 'creditsConsumed', 'remainingCredits', 'result'],
           properties: {
-            ok: {type: 'boolean', description: 'True if operation succeeded.'},
-            creditsRemaining: {type: 'integer', description: 'Remaining monthly AI credits.'},
-            result: {type: 'object', description: 'Structured JSON output containing blueprint steps and questions.'},
+            id: {type: 'string', description: 'Unique AI result identifier.'},
+            mode: {type: 'string', description: 'Execution mode identifier.'},
+            model: {type: 'string', description: 'Gemini model identifier used.'},
+            creditsConsumed: {type: 'integer', description: 'AI credits deducted for this operation.'},
+            remainingCredits: {type: 'integer', description: 'Remaining monthly AI credit balance.'},
+            result: {
+              type: 'object',
+              description: 'Structured JSON blueprint with summary, solution, steps, and validation questions.',
+              required: ['summary', 'actionSteps', 'validationQuestions'],
+              properties: {
+                suggestedTitle: {type: 'string', description: 'Concise suggested headline.'},
+                summary: {type: 'string', description: 'Structured overview.'},
+                problemIdentified: {type: 'string', description: 'Core problem statement.'},
+                proposedSolution: {type: 'string', description: 'Recommended solution approach.'},
+                targetAudience: {type: 'string', description: 'Primary audience or beneficiaries.'},
+                challenges: {type: 'string', description: 'Key constraints and risks.'},
+                actionSteps: {type: 'array', items: {$ref: '#/components/schemas/AiActionStep'}, description: 'Sequential implementation steps.'},
+                validationQuestions: {type: 'array', items: {type: 'string'}, description: 'Validation questions to test assumptions.'},
+                disclaimer: {type: 'string', description: 'Usage advisory note.'},
+              },
+            },
           },
         },
       },
@@ -1133,6 +1848,108 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           },
         },
       },
+      '/api/auth/register-trial': {
+        post: {
+          summary: 'Register Account & Start 7-Day Free Trial',
+          description: 'Create a NexaDay user account and immediately activate a 168-hour no-card free trial.',
+          operationId: 'registerTrialAccount',
+          requestBody: {
+            required: true,
+            description: 'Account registration credentials.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/RegisterTrialRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Account created with active trial entitlement and session token.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/AuthResponse'}}},
+            },
+            '400': {
+              description: 'Validation failed.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+            '409': {
+              description: 'Account already exists for this email.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/auth/login': {
+        post: {
+          summary: 'Sign In with Email & Password',
+          description: 'Authenticate an existing NexaDay user and issue a session bearer token.',
+          operationId: 'loginAccount',
+          requestBody: {
+            required: true,
+            description: 'User login credentials.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/LoginRequest'}}},
+          },
+          responses: {
+            '200': {
+              description: 'Authenticated user session and entitlement.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/AuthResponse'}}},
+            },
+            '401': {
+              description: 'Invalid credentials.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/auth/me': {
+        get: {
+          summary: 'Get Current Authenticated Session',
+          description: 'Check current authentication state, user profile, and active plan entitlement.',
+          operationId: 'getCurrentSession',
+          responses: {
+            '200': {
+              description: 'Current session status.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/SessionCheckResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/billing/status': {
+        get: {
+          summary: 'Get Billing & Subscription Status (Authenticated)',
+          description: 'Fetch current entitlement, live USD-to-GHS rate, paid plans, and payment order history.',
+          operationId: 'getBillingStatus',
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Billing and entitlement status.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/BillingStatusResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/billing/quote': {
+        post: {
+          summary: 'Create Rate-Locked USD/GHS Quotation (Authenticated)',
+          description: 'Compute a 15-minute locked USD-to-GHS Paystack checkout quotation with optional coupon discount.',
+          operationId: 'createBillingQuote',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Target plan, billing interval, and optional coupon code.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/BillingQuoteRequest'}}},
+          },
+          responses: {
+            '200': {
+              description: 'Calculated checkout quotation.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/BillingQuoteResponse'}}},
+            },
+            '400': {
+              description: 'Invalid plan or coupon code.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
       '/api/productivity/tasks': {
         get: {
           summary: 'List Workspace Tasks (Authenticated)',
@@ -1152,7 +1969,7 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
         },
         post: {
           summary: 'Create Workspace Task (Authenticated)',
-          description: 'Create a new task with optional priority, due date, AM/PM alarm time, and duration.',
+          description: 'Create a new task with optional priority, due date, AM/PM alarm time, Top 3 pin, and duration.',
           operationId: 'createTask',
           security: [{bearerAuth: []}],
           requestBody: {
@@ -1182,15 +1999,7 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           description: 'Update status, priority, alarm perform time, or duration on a user task.',
           operationId: 'updateTask',
           security: [{bearerAuth: []}],
-          parameters: [
-            {
-              name: 'id',
-              in: 'path',
-              required: true,
-              description: 'Unique ID of the task to update.',
-              schema: {type: 'string', description: 'Task ID.'},
-            },
-          ],
+          parameters: idParam('Unique ID of the task to update.'),
           requestBody: {
             required: true,
             description: 'Partial task fields to update.',
@@ -1212,33 +2021,8 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           description: 'Soft-delete a user task by ID.',
           operationId: 'deleteTask',
           security: [{bearerAuth: []}],
-          parameters: [
-            {
-              name: 'id',
-              in: 'path',
-              required: true,
-              description: 'Unique ID of the task to delete.',
-              schema: {type: 'string', description: 'Task ID.'},
-            },
-          ],
-          responses: {
-            '200': {
-              description: 'Deletion confirmation.',
-              content: {
-                'application/json': {
-                  schema: {
-                    type: 'object',
-                    required: ['ok'],
-                    properties: {ok: {type: 'boolean', description: 'True when deleted.'}},
-                  },
-                },
-              },
-            },
-            '401': {
-              description: 'Authentication required.',
-              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
-            },
-          },
+          parameters: idParam('Unique ID of the task to delete.'),
+          responses: okResponse('Deletion confirmation.'),
         },
       },
       '/api/productivity/ideas': {
@@ -1271,15 +2055,258 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           responses: {
             '201': {
               description: 'Created Idea Vault record.',
-              content: {
-                'application/json': {
-                  schema: {
-                    type: 'object',
-                    required: ['idea'],
-                    properties: {idea: {$ref: '#/components/schemas/IdeaItem'}},
-                  },
-                },
-              },
+              content: {'application/json': {schema: {$ref: '#/components/schemas/IdeaMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/ideas/{id}': {
+        patch: {
+          summary: 'Update Idea Vault Record (Authenticated)',
+          description: 'Update title, stage, scores, or blueprint notes on an existing Idea Vault item.',
+          operationId: 'updateIdea',
+          security: [{bearerAuth: []}],
+          parameters: idParam('Unique ID of the idea to update.'),
+          requestBody: {
+            required: true,
+            description: 'Partial idea fields to update.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/UpdateIdeaRequest'}}},
+          },
+          responses: {
+            '200': {
+              description: 'Updated Idea Vault record.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/IdeaMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        delete: {
+          summary: 'Delete Idea Vault Record (Authenticated)',
+          description: 'Soft-delete an Idea Vault item by ID.',
+          operationId: 'deleteIdea',
+          security: [{bearerAuth: []}],
+          parameters: idParam('Unique ID of the idea to delete.'),
+          responses: okResponse('Idea deletion confirmation.'),
+        },
+      },
+      '/api/productivity/ideas/{id}/convert': {
+        post: {
+          summary: 'Convert Idea into Project, Task, Goal, or Event (Authenticated)',
+          description: 'Spawn a linked project, task, goal, or calendar block from an Idea Vault record while preserving the original idea.',
+          operationId: 'convertIdeaToWorkspaceItem',
+          security: [{bearerAuth: []}],
+          parameters: idParam('Unique ID of the source idea to convert.'),
+          requestBody: {
+            required: true,
+            description: 'Target workspace entity type.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/ConvertIdeaRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created entity reference.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ConvertIdeaResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/projects': {
+        get: {
+          summary: 'List Workspace Projects (Authenticated)',
+          description: 'Fetch active projects and milestones for the signed-in user.',
+          operationId: 'listProjects',
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'User project records.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ProjectListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        post: {
+          summary: 'Create Workspace Project (Authenticated)',
+          description: 'Create a milestone-tracked project subject to active plan limits.',
+          operationId: 'createProject',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Project creation payload.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateProjectRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created project record.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ProjectMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/goals': {
+        get: {
+          summary: 'List Workspace Goals (Authenticated)',
+          description: 'Fetch multi-timeframe measurable goals for the signed-in user.',
+          operationId: 'listGoals',
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'User goal records.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/GoalListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        post: {
+          summary: 'Create Workspace Goal (Authenticated)',
+          description: 'Create a measurable goal with numeric target and timeframe.',
+          operationId: 'createGoal',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Goal creation payload.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateGoalRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created goal record.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/GoalMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/habits': {
+        get: {
+          summary: 'List Tracked Habits (Authenticated)',
+          description: 'Fetch daily and weekday habit streak records for the signed-in user.',
+          operationId: 'listHabits',
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'User habit records.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/HabitListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        post: {
+          summary: 'Create Tracked Habit (Authenticated)',
+          description: 'Create a recurring daily or weekday habit.',
+          operationId: 'createHabit',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Habit creation payload.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateHabitRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created habit record.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/HabitMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/notes': {
+        get: {
+          summary: 'List Workspace Notes (Authenticated)',
+          description: 'Fetch sanitized rich-text notes for the signed-in user.',
+          operationId: 'listNotes',
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'User note records.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/NoteListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        post: {
+          summary: 'Create Workspace Note (Authenticated)',
+          description: 'Save a sanitized rich-text note.',
+          operationId: 'createNote',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Note creation payload.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateNoteRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created note record.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/NoteMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/journal': {
+        get: {
+          summary: 'List Private Journal Entries (Authenticated)',
+          description: 'Fetch private morning, evening, and daily reflection journal entries.',
+          operationId: 'listJournalEntries',
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Private journal entries.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/JournalListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        post: {
+          summary: 'Create Private Journal Entry (Authenticated)',
+          description: 'Save a private daily reflection journal entry.',
+          operationId: 'createJournalEntry',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Journal entry payload.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateJournalEntryRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created journal entry.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/JournalMutationResponse'}}},
             },
             '401': {
               description: 'Authentication required.',
@@ -1290,14 +2317,14 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
       },
       '/api/productivity/calendar': {
         get: {
-          summary: 'List Calendar Time Blocks (Authenticated)',
-          description: 'List scheduled AM/PM time blocks and optional event locations.',
-          operationId: 'listCalendarBlocks',
+          summary: 'List Calendar Events (Authenticated)',
+          description: 'List scheduled AM/PM calendar events and optional locations.',
+          operationId: 'listCalendarEvents',
           security: [{bearerAuth: []}],
           responses: {
             '200': {
-              description: 'Scheduled AM/PM calendar events and locations.',
-              content: {'application/json': {schema: {$ref: '#/components/schemas/CalendarBlockListResponse'}}},
+              description: 'Scheduled calendar events.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/CalendarEventListResponse'}}},
             },
             '401': {
               description: 'Authentication required.',
@@ -1306,27 +2333,90 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           },
         },
         post: {
-          summary: 'Create Calendar Time Block (Authenticated)',
-          description: 'Create a scheduled hourly calendar block with start/end time and optional location.',
-          operationId: 'createCalendarBlock',
+          summary: 'Create Calendar Event (Authenticated)',
+          description: 'Schedule a calendar time block with ISO start/end timestamps and optional location.',
+          operationId: 'createCalendarEvent',
           security: [{bearerAuth: []}],
           requestBody: {
             required: true,
-            description: 'Calendar block schedule details.',
-            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateCalendarBlockRequest'}}},
+            description: 'Calendar event schedule details.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateCalendarEventRequest'}}},
           },
           responses: {
             '201': {
-              description: 'Created calendar block.',
-              content: {
-                'application/json': {
-                  schema: {
-                    type: 'object',
-                    required: ['block'],
-                    properties: {block: {$ref: '#/components/schemas/CalendarBlockItem'}},
-                  },
-                },
-              },
+              description: 'Created calendar event.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/CalendarEventMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/calendar/{id}': {
+        patch: {
+          summary: 'Update Calendar Event (Authenticated)',
+          description: 'Update title, timestamps, or location on a scheduled calendar event.',
+          operationId: 'updateCalendarEvent',
+          security: [{bearerAuth: []}],
+          parameters: idParam('Unique ID of the calendar event to update.'),
+          requestBody: {
+            required: true,
+            description: 'Partial calendar event update payload.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/UpdateCalendarEventRequest'}}},
+          },
+          responses: {
+            '200': {
+              description: 'Updated calendar event.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/CalendarEventMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        delete: {
+          summary: 'Delete Calendar Event (Authenticated)',
+          description: 'Soft-delete a scheduled calendar event by ID.',
+          operationId: 'deleteCalendarEvent',
+          security: [{bearerAuth: []}],
+          parameters: idParam('Unique ID of the calendar event to delete.'),
+          responses: okResponse('Calendar event deletion confirmation.'),
+        },
+      },
+      '/api/productivity/focus': {
+        get: {
+          summary: 'List Focus Sessions (Authenticated)',
+          description: 'List recent Pomodoro focus and break sessions.',
+          operationId: 'listFocusSessions',
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Focus session records.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/FocusSessionListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        post: {
+          summary: 'Record Focus Session (Authenticated)',
+          description: 'Log a completed or stopped Pomodoro focus or break timer session.',
+          operationId: 'createFocusSession',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Focus session payload.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateFocusSessionRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Focus session ID.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/CreateFocusSessionResponse'}}},
             },
             '401': {
               description: 'Authentication required.',
@@ -1354,18 +2444,91 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
           },
         },
       },
-      '/api/ai/local-insights': {
+      '/api/productivity/templates/default': {
         post: {
-          summary: 'Run Offline Deterministic Rule-Based Insights (0 Credits, Authenticated)',
-          description:
-            'Analyze tasks, overdue items, and calendar overlaps locally without consuming monthly AI credits.',
-          operationId: 'runLocalInsights',
+          summary: 'Save Preferred Default Template (Authenticated)',
+          description: 'Set a workspace template or clean workspace as the user preferred default.',
+          operationId: 'setDefaultTemplate',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Target default template ID.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/SetDefaultTemplateRequest'}}},
+          },
+          responses: {
+            '200': {
+              description: 'Updated template state.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/TemplateActionResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/templates/apply/{id}': {
+        post: {
+          summary: 'Apply Workspace Template (Authenticated)',
+          description: 'Instantiate starter project, tasks, and habits from a published workspace template.',
+          operationId: 'applyWorkspaceTemplate',
+          security: [{bearerAuth: []}],
+          parameters: idParam('Unique ID of the template to apply.'),
+          requestBody: {
+            required: false,
+            description: 'Optional empty JSON object.',
+            content: {
+              'application/json': {
+                schema: {type: 'object', description: 'Optional empty apply payload.', additionalProperties: false},
+              },
+            },
+          },
+          responses: {
+            '201': {
+              description: 'Template applied and snapshot recorded.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/TemplateActionResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/templates/revert-default': {
+        post: {
+          summary: 'Revert Back to Saved Default Template (Authenticated)',
+          description: 'Restore the workspace to the user saved default template while preserving manually created tasks.',
+          operationId: 'revertToDefaultTemplate',
           security: [{bearerAuth: []}],
           requestBody: {
             required: false,
-            description: 'Optional date filter for deterministic insights.',
-            content: {'application/json': {schema: {$ref: '#/components/schemas/LocalInsightsRequest'}}},
+            description: 'Optional empty JSON object.',
+            content: {
+              'application/json': {
+                schema: {type: 'object', description: 'Optional empty revert payload.', additionalProperties: false},
+              },
+            },
           },
+          responses: {
+            '200': {
+              description: 'Reverted template state and count of removed template items.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/TemplateActionResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/ai/local-insights': {
+        get: {
+          summary: 'Get Offline Deterministic Rule-Based Insights (0 Credits, Authenticated)',
+          description:
+            'Analyze pending tasks, overdue items, and same-time schedule conflicts locally without consuming monthly AI credits.',
+          operationId: 'getLocalInsights',
+          security: [{bearerAuth: []}],
           responses: {
             '200': {
               description: 'Top 3 priorities, scheduling conflicts, and actionable recommendations.',
@@ -1382,7 +2545,7 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
         post: {
           summary: 'Run Privacy-Guarded Gemini Planning or Idea Elaboration (Authenticated)',
           description:
-            'Execute controlled Gemini planning or Idea Vault blueprint elaboration while excluding private journals.',
+            'Execute controlled Gemini planning or Idea Vault blueprint elaboration while blocking private contact details and journals.',
           operationId: 'generateAiPlan',
           security: [{bearerAuth: []}],
           requestBody: {
@@ -1394,6 +2557,10 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
             '200': {
               description: 'Structured JSON blueprint, action steps, and validation questions.',
               content: {'application/json': {schema: {$ref: '#/components/schemas/AiGenerateResponse'}}},
+            },
+            '400': {
+              description: 'Privacy guard rejection, invalid input, or insufficient AI credits.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
             },
             '401': {
               description: 'Authentication required.',
@@ -1960,11 +3127,22 @@ function buildRouteJsonLd(pathname: string, baseUrl: string, meta: PublicPageSna
   return '';
 }
 
-export function injectHtmlForRoute(baseHtml: string, pathname: string, origin: string): string {
+export function injectHtmlForRoute(
+  baseHtml: string,
+  pathname: string,
+  origin: string,
+  options?: {ilpPaymentPointer?: string}
+): string {
   const cleanOrigin = (origin || 'https://nexaday.app').replace(/\/+$/, '');
   const normalizedPath = pathname.toLowerCase().replace(/\/+$/, '') || '/';
   const meta = PUBLIC_PAGE_HTML[normalizedPath];
   if (!meta) return baseHtml;
+
+  const envPointer =
+    typeof process !== 'undefined' && process.env
+      ? process.env.ILP_PAYMENT_POINTER || process.env.VITE_ILP_PAYMENT_POINTER
+      : undefined;
+  const ilp = resolveIlpMonetizationConfig(options?.ilpPaymentPointer ?? envPointer);
 
   const canonicalUrl = `${cleanOrigin}${normalizedPath === '/' ? '/' : normalizedPath}`;
   const escapedTitle = escapeHtmlAttr(meta.title);
@@ -1975,6 +3153,14 @@ export function injectHtmlForRoute(baseHtml: string, pathname: string, origin: s
   html = html.replace(
     /<meta\s+name="description"[\s\S]*?\/>/i,
     `<meta name="description" content="${escapedDesc}" />`
+  );
+  html = html.replace(
+    /<meta\s+name="monetization"[^>]*\/?>/i,
+    `<meta name="monetization" content="${escapeHtmlAttr(ilp.paymentPointer)}" />`
+  );
+  html = html.replace(
+    /<link\s+rel="monetization"[^>]*\/?>/i,
+    `<link rel="monetization" href="${escapeHtmlAttr(ilp.walletUrl)}" />`
   );
   html = html.replace(
     /<link\s+rel="canonical"[^>]*\/?>/i,
