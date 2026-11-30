@@ -12,11 +12,17 @@ function upsertMeta(attrName: 'name' | 'property', key: string, content: string)
   el.setAttribute('content', content);
 }
 
-function upsertLink(rel: string, href: string) {
-  let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+function upsertLink(rel: string, href: string, extraAttrs?: Record<string, string>) {
+  const typeSelector = extraAttrs?.type ? `[type="${extraAttrs.type}"]` : '';
+  let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]${typeSelector}`);
   if (!el) {
     el = document.createElement('link');
     el.setAttribute('rel', rel);
+    if (extraAttrs) {
+      for (const [k, v] of Object.entries(extraAttrs)) {
+        el.setAttribute(k, v);
+      }
+    }
     document.head.appendChild(el);
   }
   el.setAttribute('href', href);
@@ -43,6 +49,18 @@ export const SeoHead: React.FC = () => {
     upsertMeta('name', 'bingbot', robotsValue);
 
     upsertLink('canonical', canonicalUrl);
+
+    const existingMarkdownLink = document.head.querySelector<HTMLLinkElement>(
+      'link[rel="alternate"][type="text/markdown"]'
+    );
+    if (meta.markdownAlternate) {
+      upsertLink('alternate', `${origin}${meta.markdownAlternate}`, {
+        type: 'text/markdown',
+        title: meta.title,
+      });
+    } else if (existingMarkdownLink) {
+      existingMarkdownLink.remove();
+    }
 
     upsertMeta('property', 'og:type', meta.ogType || 'website');
     upsertMeta('property', 'og:title', meta.title);

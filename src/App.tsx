@@ -1,9 +1,10 @@
 import React, {Suspense, lazy, useEffect} from 'react';
 import {MotionConfig} from 'motion/react';
-import {BrowserRouter, Navigate, Route, Routes} from 'react-router-dom';
+import {BrowserRouter, Route, Routes, useNavigate} from 'react-router-dom';
 import {AppShell} from './components/AppShell';
 import {SeoHead} from './components/SeoHead';
 import {registerServiceWorker} from './lib/pwa';
+import {registerNexaDayWebMcpTools} from './lib/webmcp';
 import {useAppStore} from './store/useAppStore';
 
 // Public Marketing & Legal Pages
@@ -27,6 +28,9 @@ const ContactPage = lazy(() =>
 );
 const LegalPage = lazy(() =>
   import('./pages/public/ContentPages').then((m) => ({default: m.LegalPage}))
+);
+const NotFoundPage = lazy(() =>
+  import('./pages/public/ContentPages').then((m) => ({default: m.NotFoundPage}))
 );
 
 // Auth, Onboarding & Billing
@@ -135,6 +139,12 @@ function prefetchCoreWorkspaceRoutes() {
   }
 }
 
+function WebMcpRegistrar() {
+  const navigate = useNavigate();
+  useEffect(() => registerNexaDayWebMcpTools((path) => navigate(path)), [navigate]);
+  return null;
+}
+
 export default function App() {
   const bootstrapAuth = useAppStore((s) => s.bootstrapAuth);
   const authenticated = useAppStore((s) => s.authenticated);
@@ -166,6 +176,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
         <SeoHead />
+        <WebMcpRegistrar />
         <Suspense fallback={<RouteFallback />}>
           <Routes>
           {/* Public Marketing & Legal Routes */}
@@ -320,7 +331,7 @@ export default function App() {
           <Route path="/management" element={<AdminConsolePage />} />
           <Route path="/diagnostics" element={<DiagnosticsPage />} />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

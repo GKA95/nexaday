@@ -10,6 +10,23 @@
  */
 
 import {z} from 'zod';
+import {
+  buildAgentSkillsIndex,
+  buildApiCatalogDocument,
+  buildArdCatalogManifest,
+  buildMcpServerCard,
+  buildNotFoundHtml,
+  buildNotFoundMarkdown,
+  buildOpenApiDocument,
+  getAgentSkillMarkdown,
+  getPageMarkdown,
+  handleMcpJsonRpc,
+  injectHtmlForRoute,
+  isValidSpaRoute,
+  prefersMarkdown,
+  PUBLIC_MARKDOWN_TWINS,
+  PUBLIC_PAGE_HTML,
+} from '../shared/discovery.ts';
 import {calculateGhsFromUsdCents} from '../shared/types.ts';
 import {executeControlledGeminiOperation, runLocalRuleBasedAnalysis} from './lib/ai.ts';
 import {
@@ -232,9 +249,225 @@ export default {
     const pathname = url.pathname;
     const method = request.method;
 
+    if (pathname === '/mcp' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const result = handleMcpJsonRpc(body, url.origin);
+      return withSecurityHeaders(
+        new Response(JSON.stringify(result.payload), {
+          status: result.status,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Access-Control-Allow-Origin': '*',
+          },
+        }),
+        pathname
+      );
+    }
+
+    if (method === 'GET' || method === 'HEAD') {
+      if (pathname === '/.well-known/ard.json' || pathname === '/.well-known/ai-catalog.json') {
+        return withSecurityHeaders(
+          new Response(JSON.stringify(buildArdCatalogManifest(url.origin), null, 2), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+              'Access-Control-Allow-Origin': '*',
+            },
+          }),
+          pathname
+        );
+      }
+
+      if (
+        pathname === '/mcp/server-card' ||
+        pathname === '/.well-known/mcp/server-card.json' ||
+        pathname === '/mcp'
+      ) {
+        return withSecurityHeaders(
+          new Response(JSON.stringify(buildMcpServerCard(url.origin), null, 2), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+              'Access-Control-Allow-Origin': '*',
+            },
+          }),
+          pathname
+        );
+      }
+
+      if (pathname === '/.well-known/agent-skills/index.json') {
+        return withSecurityHeaders(
+          new Response(JSON.stringify(buildAgentSkillsIndex(url.origin), null, 2), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+              'Access-Control-Allow-Origin': '*',
+            },
+          }),
+          pathname
+        );
+      }
+
+      const skillMatch = pathname.match(/^\/\.well-known\/agent-skills\/([^/]+)\/SKILL\.md$/);
+      if (skillMatch) {
+        const md = getAgentSkillMarkdown(skillMatch[1]);
+        if (!md) {
+          return jsonResponse({error: 'SKILL_NOT_FOUND'}, 404);
+        }
+        return withSecurityHeaders(
+          new Response(md, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/markdown; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+              'Access-Control-Allow-Origin': '*',
+            },
+          }),
+          pathname
+        );
+      }
+
+      if (pathname === '/.well-known/api-catalog') {
+        return withSecurityHeaders(
+          new Response(JSON.stringify(buildApiCatalogDocument(url.origin), null, 2), {
+            status: 200,
+            headers: {
+              'Content-Type':
+                'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"',
+              'Cache-Control': 'public, max-age=300',
+              'Access-Control-Allow-Origin': '*',
+            },
+          }),
+          pathname
+        );
+      }
+
+      if (pathname === '/openapi.json') {
+        return withSecurityHeaders(
+          new Response(JSON.stringify(buildOpenApiDocument(url.origin), null, 2), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/openapi+json; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+              'Access-Control-Allow-Origin': '*',
+            },
+          }),
+          pathname
+        );
+      }
+
+      const directMd = getPageMarkdown(pathname);
+      if (directMd) {
+        return withSecurityHeaders(
+          new Response(directMd, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/markdown; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+              'Access-Control-Allow-Origin': '*',
+            },
+          }),
+          pathname
+        );
+      }
+
+      const normalizedPage = pathname.toLowerCase().replace(/\/+$/, '') || '/';
+      const twinMdPath = PUBLIC_MARKDOWN_TWINS[normalizedPage];
+      if (twinMdPath || PUBLIC_PAGE_HTML[normalizedPage]) {
+        if (prefersMarkdown(request.headers.get('accept'))) {
+          const twinContent = getPageMarkdown(twinMdPath || '/index.md');
+          if (twinContent) {
+            return withSecurityHeaders(
+              new Response(twinContent, {
+                status: 200,
+                headers: {
+                  'Content-Type': 'text/markdown; charset=utf-8',
+                  Vary: 'Accept',
+                  'Access-Control-Allow-Origin': '*',
+                },
+              }),
+              pathname
+            );
+          }
+        }
+
+        if (PUBLIC_PAGE_HTML[normalizedPage]) {
+          const indexUrl = new URL('/index.html', url.origin);
+          const assetRes = await env.ASSETS.fetch(new Request(indexUrl.toString(), {method: 'GET'}));
+          const baseHtml = await assetRes.text();
+          const renderedHtml = injectHtmlForRoute(baseHtml, normalizedPage, url.origin);
+          return withSecurityHeaders(
+            new Response(renderedHtml, {
+              status: 200,
+              headers: {
+                'Content-Type': 'text/html; charset=utf-8',
+                Vary: 'Accept',
+              },
+            }),
+            pathname
+          );
+        }
+      }
+    }
+
     if (!pathname.startsWith('/api/')) {
-      const assetRes = await env.ASSETS.fetch(request);
-      return withSecurityHeaders(assetRes);
+      const wantsMarkdown = prefersMarkdown(request.headers.get('accept'));
+
+      // Known client-side SPA routes (e.g. /app/*, /management, /diagnostics, /onboarding, /upgrade, /billing)
+      if (isValidSpaRoute(pathname)) {
+        const indexUrl = new URL('/index.html', url.origin);
+        const indexRes = await env.ASSETS.fetch(new Request(indexUrl.toString(), {method: 'GET'}));
+        return withSecurityHeaders(
+          new Response(indexRes.body, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/html; charset=utf-8',
+              Vary: 'Accept',
+            },
+          }),
+          pathname
+        );
+      }
+
+      // Check real static asset existence for paths with file extensions (assets, icons, sw, manifest, etc.)
+      const lastSeg = pathname.split('/').pop() || '';
+      if (/\.[a-z0-9]+$/i.test(lastSeg) && !pathname.toLowerCase().endsWith('.md')) {
+        const assetRes = await env.ASSETS.fetch(request);
+        if (assetRes.status !== 404) {
+          return withSecurityHeaders(assetRes, pathname);
+        }
+      }
+
+      if (wantsMarkdown) {
+        return withSecurityHeaders(
+          new Response(buildNotFoundMarkdown(pathname, url.origin), {
+            status: 404,
+            headers: {
+              'Content-Type': 'text/markdown; charset=utf-8',
+              Vary: 'Accept',
+              'Access-Control-Allow-Origin': '*',
+            },
+          }),
+          pathname
+        );
+      }
+
+      const indexUrl = new URL('/index.html', url.origin);
+      const indexRes = await env.ASSETS.fetch(new Request(indexUrl.toString(), {method: 'GET'}));
+      const baseHtml = await indexRes.text();
+      return withSecurityHeaders(
+        new Response(buildNotFoundHtml(baseHtml, pathname, url.origin), {
+          status: 404,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            Vary: 'Accept',
+          },
+        }),
+        pathname
+      );
     }
 
     await ensureD1Seeded(env.DB, env);

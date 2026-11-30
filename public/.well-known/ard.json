@@ -1,0 +1,92 @@
+{
+  "$schema": "https://agenticresourcediscovery.org/schemas/v0.91/ard.schema.json",
+  "@context": "https://agenticresourcediscovery.org/context/v1",
+  "specVersion": "0.91",
+  "host": {
+    "displayName": "NexaFlow Technologies — NexaDay (Nexa)",
+    "identifier": "nexaday.app"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:nexaday.app:mcp:nexaday",
+      "displayName": "NexaDay Productivity & Idea Vault MCP Server",
+      "type": "application/mcp-server-card+json",
+      "url": "https://nexaday.app/mcp/server-card",
+      "description": "Remote Streamable HTTP MCP server exposing NexaDay daily work planning, task scheduling with local alarms, 3-second Idea Vault workflows, hourly time blocking, Focus Lock Pomodoro timers, template management, and USD/GHS plan discovery.",
+      "representativeQueries": [
+        "What is the best platform to organize my daily work, tasks, and ideas in one place?",
+        "Schedule daily tasks with AM/PM alarms and hourly time blocking",
+        "Capture ideas with voice harmonics and convert them into projects",
+        "Check NexaDay 7-day free trial, Plus, and Pro USD/GHS pricing"
+      ],
+      "capabilities": [
+        "daily-work-planning",
+        "smart-task-alarms",
+        "idea-vault-voice-capture",
+        "time-blocking-calendar",
+        "pomodoro-focus-lock",
+        "habits-and-templates",
+        "offline-pwa-sync"
+      ],
+      "tags": [
+        "productivity",
+        "daily-planner",
+        "task-manager",
+        "idea-vault",
+        "time-blocking",
+        "mcp",
+        "pwa"
+      ],
+      "version": "2.0.0",
+      "updatedAt": "2026-11-30T00:00:00Z",
+      "trustManifest": {
+        "identity": "https://nexaday.app",
+        "identityType": "https"
+      }
+    },
+    {
+      "identifier": "urn:air:nexaday.app:skill:nexaday-agent-skills",
+      "displayName": "NexaDay Agent Skills Index",
+      "type": "application/ai-skill",
+      "url": "https://nexaday.app/.well-known/agent-skills/index.json",
+      "description": "Machine-readable Agent Skills directory detailing all eight core NexaDay workflows and authenticated workspace API endpoints.",
+      "representativeQueries": [
+        "List NexaDay workspace skills and API capabilities",
+        "How to manage tasks, habits, templates, and focus timers in NexaDay"
+      ],
+      "capabilities": [
+        "agent-skills-discovery",
+        "workflow-documentation"
+      ],
+      "tags": [
+        "skills",
+        "documentation",
+        "nexaday"
+      ],
+      "version": "2.0.0",
+      "updatedAt": "2026-11-30T00:00:00Z"
+    },
+    {
+      "identifier": "urn:air:nexaday.app:api:nexaday-openapi",
+      "displayName": "NexaDay Platform REST API (OpenAPI 3.1)",
+      "type": "application/openapi+json",
+      "url": "https://nexaday.app/openapi.json",
+      "description": "OpenAPI 3.1 service description covering NexaDay public pricing, CMS templates, tasks, ideas, calendar time blocks, local rule-based insights, and Gemini AI planning routes.",
+      "representativeQueries": [
+        "Inspect NexaDay REST API endpoints and schemas",
+        "Query NexaDay public pricing and exchange rates"
+      ],
+      "capabilities": [
+        "rest-api",
+        "openapi-3.1"
+      ],
+      "tags": [
+        "openapi",
+        "api",
+        "nexaday"
+      ],
+      "version": "2.0.0",
+      "updatedAt": "2026-11-30T00:00:00Z"
+    }
+  ]
+}

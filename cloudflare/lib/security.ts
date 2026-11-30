@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {buildRfc8288LinkHeader, RFC8288_LINK_HEADER} from '../../shared/discovery.ts';
 import type {Env} from '../types.ts';
 
 let ephemeralSecret: string | null = null;
@@ -454,6 +455,7 @@ export function jsonResponse(
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Permissions-Policy': 'camera=(), geolocation=(), payment=(), microphone=(self)',
+    Link: RFC8288_LINK_HEADER,
   });
   for (const [key, val] of Object.entries(extraHeaders)) {
     if (Array.isArray(val)) {
@@ -465,7 +467,7 @@ export function jsonResponse(
   return new Response(JSON.stringify(data), {status, headers});
 }
 
-export function withSecurityHeaders(response: Response): Response {
+export function withSecurityHeaders(response: Response, pathname = '/'): Response {
   const next = new Response(response.body, response);
   next.headers.set('X-Content-Type-Options', 'nosniff');
   next.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -473,5 +475,8 @@ export function withSecurityHeaders(response: Response): Response {
     'Permissions-Policy',
     'camera=(), geolocation=(), payment=(), microphone=(self)'
   );
+  if (!next.headers.has('Link')) {
+    next.headers.set('Link', buildRfc8288LinkHeader(pathname));
+  }
   return next;
 }

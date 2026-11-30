@@ -190,9 +190,9 @@ export const LandingPage: React.FC = () => {
                       <div className="text-xs text-slate-500 dark:text-slate-400">
                         {workflowStages[previewStage].meta}
                       </div>
-                      <h3 className="text-lg font-bold text-[#101828] dark:text-white">
+                      <h2 className="text-lg font-bold text-[#101828] dark:text-white">
                         {workflowStages[previewStage].title}
-                      </h3>
+                      </h2>
                       <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                         {workflowStages[previewStage].detail}
                       </p>

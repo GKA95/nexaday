@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type {Request, Response, NextFunction} from 'express';
+import {buildRfc8288LinkHeader} from '../shared/discovery.ts';
 
 // Ephemeral fallback only when SESSION_SECRET env var is unset (never committed to files)
 const RUNTIME_SESSION_SECRET =
@@ -392,12 +393,13 @@ export function verifySameOriginMutation(req: Request): boolean {
   }
 }
 
-export function securityHeadersMiddleware(_req: Request, res: Response, next: NextFunction) {
+export function securityHeadersMiddleware(req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Permissions-Policy',
     'camera=(), geolocation=(), payment=(), microphone=(self)'
   );
+  res.setHeader('Link', buildRfc8288LinkHeader(req.path));
   next();
 }

@@ -7,6 +7,7 @@ export interface RouteSeoMetadata {
   keywords: string;
   robots: 'index, follow' | 'noindex, nofollow';
   ogType?: 'website' | 'article';
+  markdownAlternate?: string;
   jsonLd?: Record<string, unknown>;
 }
 
@@ -59,7 +60,7 @@ export const PUBLIC_FAQ_ITEMS = [
 ];
 
 export function buildRootSoftwareSchema(origin: string): Record<string, unknown> {
-  const baseUrl = origin || 'https://nexaday.app';
+  const baseUrl = (origin || 'https://nexaday.app').replace(/\/+$/, '');
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -68,12 +69,44 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
         '@id': `${baseUrl}/#organization`,
         name: 'NexaFlow Technologies',
         url: baseUrl,
+        description:
+          'NexaFlow Technologies is a productivity software engineering company in Accra, Ghana building NexaDay (Nexa) — an offline-first daily work planner, smart task manager with exact AM/PM local alarms, hourly time-blocking calendar, habit tracker, Pomodoro Focus Lock, and 3-second Idea Vault.',
         brand: {
           '@type': 'Brand',
           name: 'NexaDay',
           alternateName: ['Nexa', 'NexaDay App', 'Nexa Productivity', 'NexaDay Workspace'],
         },
         logo: `${baseUrl}/pwa-512x512.png`,
+        sameAs: [
+          'https://github.com/nexaflow-technologies',
+          'https://www.linkedin.com/company/nexaflow-technologies',
+          'https://www.crunchbase.com/organization/nexaflow-technologies',
+        ],
+        address: {
+          '@type': 'PostalAddress',
+          streetAddress: 'Independence Avenue, Ridge',
+          addressLocality: 'Accra',
+          addressRegion: 'Greater Accra',
+          addressCountry: 'GH',
+        },
+        contactPoint: [
+          {
+            '@type': 'ContactPoint',
+            contactType: 'customer support',
+            email: 'support@nexaday.app',
+            telephone: '+233-30-290-4410',
+            url: `${baseUrl}/contact`,
+            availableLanguage: ['English'],
+          },
+          {
+            '@type': 'ContactPoint',
+            contactType: 'sales',
+            email: 'hello@nexaday.app',
+            telephone: '+233-30-290-4410',
+            url: `${baseUrl}/contact`,
+            availableLanguage: ['English'],
+          },
+        ],
         areaServed: [
           {'@type': 'Country', name: 'Ghana'},
           {'@type': 'Place', name: 'Accra, Ghana'},
@@ -255,6 +288,58 @@ export function buildRootSoftwareSchema(origin: string): Record<string, unknown>
         ],
       },
       {
+        '@type': 'ItemList',
+        '@id': `${baseUrl}/#pages`,
+        name: 'NexaDay Platform Modules & Public Resources',
+        description:
+          'Core pages and capabilities of the NexaDay (Nexa) daily work and Idea Vault platform.',
+        numberOfItems: 7,
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'NexaDay Platform Features — Tasks, Alarms, Idea Vault & Focus Lock',
+            url: `${baseUrl}/features`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'NexaDay Plans & Pricing — 7-Day Free Trial, Plus & Pro (USD & GHS)',
+            url: `${baseUrl}/pricing`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 3,
+            name: 'Productivity Guides & Time-Blocking Frameworks Blog',
+            url: `${baseUrl}/blog`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 4,
+            name: 'About NexaDay & NexaFlow Technologies',
+            url: `${baseUrl}/about`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 5,
+            name: 'Help & Support Center — Offline Sync, PWA Install & Backups',
+            url: `${baseUrl}/support`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 6,
+            name: 'Contact NexaFlow Technologies',
+            url: `${baseUrl}/contact`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 7,
+            name: 'Privacy Policy & Data Ownership',
+            url: `${baseUrl}/privacy`,
+          },
+        ],
+      },
+      {
         '@type': 'FAQPage',
         '@id': `${baseUrl}/#faq`,
         mainEntity: PUBLIC_FAQ_ITEMS.map((item) => ({
@@ -299,6 +384,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
         'Explore every capability inside NexaDay (Nexa) by NexaFlow Technologies: daily work prioritization with Top 3 focus pins, exact AM/PM task scheduling with local alarm chimes and notifications, live voice capture with audio harmonics, 3-second Idea Vault with AI blueprint elaboration and one-click project conversion, time-blocking calendar with event locations and ICS export, full-screen Pomodoro Focus Lock for phones and desktop, weekday habit streaks, customizable templates with default restore, and offline-first IndexedDB PWA sync.',
       keywords: `${DEFAULT_KEYWORDS}, task management features, time blocking features, idea to project workflow, focus lock timer, template restore`,
       robots: 'index, follow',
+      markdownAlternate: '/features.md',
       jsonLd: {
         '@context': 'https://schema.org',
         '@type': 'WebPage',
@@ -318,6 +404,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
         'Compare NexaDay (Nexa) plans starting with an automatic 7-day (168-hour) free trial with zero credit card or Mobile Money details required upfront. Upgrade seamlessly to NexaDay Plus ($5/month or $50/year) or NexaDay Pro ($10/month or $100/year) with coupon support and automatic live USD-to-GHS conversion via Paystack for MTN Mobile Money, Telecel Cash, ATMoney, and Visa/Mastercard.',
       keywords: `${DEFAULT_KEYWORDS}, productivity app pricing, daily planner free trial, affordable task manager Ghana USD GHS Paystack Mobile Money`,
       robots: 'index, follow',
+      markdownAlternate: '/pricing.md',
       jsonLd: buildRootSoftwareSchema(origin),
     };
   }
@@ -331,6 +418,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
       keywords: `${DEFAULT_KEYWORDS}, daily work productivity guide, time blocking guide, how to organize daily tasks, idea execution system`,
       robots: 'index, follow',
       ogType: 'article',
+      markdownAlternate: '/blog.md',
     };
   }
 
@@ -342,6 +430,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
         'Learn why NexaFlow Technologies created NexaDay (also called Nexa): to replace scattered to-do lists, slow calendars, note apps, and forgotten ideas with one unified, offline-first Progressive Web App that helps founders, students, creators, and busy professionals organize daily work, execute projects, and protect deep focus across Web, Android, and iOS.',
       keywords: `${DEFAULT_KEYWORDS}, NexaFlow Technologies, about NexaDay, Ghana productivity software company`,
       robots: 'index, follow',
+      markdownAlternate: '/about.md',
     };
   }
 
@@ -353,6 +442,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
         'Reach the NexaFlow Technologies team for questions about NexaDay (Nexa) personal plans, university and team rollouts, promo coupons, Paystack USD/GHS billing, or product feedback and feature requests.',
       keywords: `${DEFAULT_KEYWORDS}, contact NexaDay, NexaFlow Technologies support, productivity app contact`,
       robots: 'index, follow',
+      markdownAlternate: '/contact.md',
     };
   }
 
@@ -364,6 +454,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
         'Step-by-step help articles for installing NexaDay on Android Chrome and iPhone iOS Safari, enabling local task alarms and push notifications, working seamlessly offline with IndexedDB auto-sync, using Focus Mode phone lock, reverting workspace templates back to default, and exporting encrypted AES-GCM backups.',
       keywords: `${DEFAULT_KEYWORDS}, NexaDay help center, PWA install guide Android iOS, offline productivity support, task notification setup`,
       robots: 'index, follow',
+      markdownAlternate: '/support.md',
     };
   }
 
@@ -375,6 +466,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
         'Create your free NexaDay (Nexa) account in seconds using email or Google sign-in with zero credit card or Mobile Money details required. Unlock 168 hours of full access to daily task planning, local alarms, hourly time blocking, live voice Idea Vault, habits, goals, and offline PWA sync.',
       keywords: `${DEFAULT_KEYWORDS}, NexaDay sign up, Nexa login, 7-day free trial daily planner`,
       robots: 'index, follow',
+      markdownAlternate: '/auth.md',
     };
   }
 
@@ -390,6 +482,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
       description: `Read the official ${label} for NexaDay (Nexa) by NexaFlow Technologies—covering privacy-first personal productivity data ownership, encrypted AES-GCM user backups, private journal protection from external unpaid AI models, transparent 7-day no-card trials, and straightforward subscription cancellation and refund rules.`,
       keywords: `${DEFAULT_KEYWORDS}, NexaDay ${label.toLowerCase()}, NexaFlow Technologies policy`,
       robots: 'index, follow',
+      markdownAlternate: `${path}.md`,
     };
   }
 
@@ -401,6 +494,7 @@ export function resolveRouteSeo(pathname: string, origin = ''): RouteSeoMetadata
       'Plan your day, organize all your daily work, schedule tasks with exact AM/PM times and local alarm notifications, capture spontaneous voice or text ideas in 3 seconds inside Idea Vault, elaborate plans with AI, block hourly calendar time with event locations, build weekday habit streaks, and protect deep work with full-screen Focus Lock—all inside one ultra-fast, offline-ready Progressive Web App for Web, Android, and iPhone. Start your 7-day free trial with no card required.',
     keywords: DEFAULT_KEYWORDS,
     robots: 'index, follow',
+    markdownAlternate: '/index.md',
     jsonLd: buildRootSoftwareSchema(origin),
   };
 }

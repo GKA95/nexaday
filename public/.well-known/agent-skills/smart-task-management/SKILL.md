@@ -1,0 +1,16 @@
+# Smart Task Manager & Local Device Alarms
+
+## Overview
+Manage actionable tasks with full offline resilience and exact-time local reminders.
+
+## Capabilities
+- Switch seamlessly between **List**, **Kanban**, and **Calendar** views.
+- Set exact perform times (12h AM/PM), due dates, custom estimated minutes, and recurrence patterns.
+- Trigger **local device alarms and web notifications** at each task's scheduled time with custom audio chimes and vibration alerts.
+- Capture tasks by typing or **voice dictation with live Web Audio harmonic visuals**.
+
+## Related Endpoints
+- `GET /api/productivity/tasks` — Fetch workspace tasks
+- `POST /api/productivity/tasks` — Create task with optional scheduled time and priority
+- `PATCH /api/productivity/tasks/:id` — Update task status, time, subtasks, or completion
+- `DELETE /api/productivity/tasks/:id` — Soft-delete task

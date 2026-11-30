@@ -11,6 +11,21 @@ Allow: /terms
 Allow: /cancellation-policy
 Allow: /llms.txt
 Allow: /llms-full.txt
+Allow: /llms.md
+Allow: /index.md
+Allow: /openapi.json
+Allow: /.well-known/agent-skills/index.json
+Allow: /.well-known/api-catalog
+Allow: /.well-known/ard.json
+Allow: /.well-known/ai-catalog.json
+Allow: /mcp
+Allow: /mcp/server-card
+Allow: /features.md
+Allow: /pricing.md
+Allow: /blog.md
+Allow: /about.md
+Allow: /support.md
+Allow: /contact.md
 Disallow: /app
 Disallow: /app/*
 Disallow: /management
@@ -24,11 +39,15 @@ User-agent: OAI-SearchBot
 Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
+Allow: /.well-known/ard.json
+Allow: /.well-known/ai-catalog.json
 
 User-agent: GPTBot
 Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
+Allow: /.well-known/ard.json
+Allow: /.well-known/ai-catalog.json
 
 User-agent: ChatGPT-User
 Allow: /
@@ -50,4 +69,5 @@ Allow: /
 Allow: /llms.txt
 Allow: /llms-full.txt
 
+Agentmap: /.well-known/ard.json
 Sitemap: /sitemap.xml

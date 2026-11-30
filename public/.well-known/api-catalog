@@ -1,0 +1,40 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://nexaday.app/api",
+      "service-desc": [
+        {
+          "href": "https://nexaday.app/openapi.json",
+          "type": "application/openapi+json",
+          "title": "NexaDay OpenAPI 3.1 Service Description"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://nexaday.app/llms-full.txt",
+          "type": "text/markdown",
+          "title": "NexaDay Complete Platform & AI Reference"
+        }
+      ],
+      "status": [
+        {
+          "href": "https://nexaday.app/api/health",
+          "type": "application/json",
+          "title": "NexaDay API Health Endpoint"
+        }
+      ],
+      "describedby": [
+        {
+          "href": "https://nexaday.app/.well-known/agent-skills/index.json",
+          "type": "application/json",
+          "title": "NexaDay Agent Skills Index"
+        },
+        {
+          "href": "https://nexaday.app/.well-known/ai-catalog.json",
+          "type": "application/json",
+          "title": "NexaDay AI Catalog & ARD Discovery Manifest"
+        }
+      ]
+    }
+  ]
+}

@@ -179,9 +179,9 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
             </div>
 
             <div>
-              <h4 className="text-sm font-semibold text-[#101828] dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-[#101828] dark:text-white mb-3">
                 Product
-              </h4>
+              </h2>
               <ul className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
                 <li><Link to="/features" className="hover:text-[#2563EB]">Features & Idea Vault</Link></li>
                 <li><Link to="/pricing" className="hover:text-[#2563EB]">Pricing & 7-Day Trial</Link></li>
@@ -190,9 +190,9 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
             </div>
 
             <div>
-              <h4 className="text-sm font-semibold text-[#101828] dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-[#101828] dark:text-white mb-3">
                 Company
-              </h4>
+              </h2>
               <ul className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
                 <li><Link to="/about" className="hover:text-[#2563EB]">About NexaDay</Link></li>
                 <li><Link to="/blog" className="hover:text-[#2563EB]">Product Guides</Link></li>
@@ -202,9 +202,9 @@ export const PublicLayout: React.FC<{children: React.ReactNode}> = ({children}) 
             </div>
 
             <div>
-              <h4 className="text-sm font-semibold text-[#101828] dark:text-white mb-3">
+              <h2 className="text-sm font-semibold text-[#101828] dark:text-white mb-3">
                 Legal & Billing
-              </h4>
+              </h2>
               <ul className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
                 <li><Link to="/privacy" className="hover:text-[#2563EB]">Privacy Policy</Link></li>
                 <li><Link to="/terms" className="hover:text-[#2563EB]">Terms of Service</Link></li>

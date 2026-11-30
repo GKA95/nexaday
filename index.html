@@ -39,12 +39,21 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="canonical" href="https://nexaday.app/" />
     <link rel="alternate" type="text/plain" title="NexaDay AI &amp; LLM Overview" href="/llms.txt" />
+    <link rel="alternate" type="text/markdown" title="NexaDay Markdown Overview" href="/index.md" />
+    <link rel="sitemap" type="application/xml" title="NexaDay Sitemap" href="/sitemap.xml" />
+    <link rel="service-desc" type="application/openapi+json" title="NexaDay OpenAPI Service Description" href="/openapi.json" />
+    <link rel="api-catalog" type="application/linkset+json" title="NexaDay API Catalog" href="/.well-known/api-catalog" />
+    <link rel="ard" type="application/json" title="NexaDay Agentic Resource Discovery Catalog" href="/.well-known/ard.json" />
+    <link rel="ai-catalog" type="application/json" title="NexaDay AI Catalog" href="/.well-known/ai-catalog.json" />
+    <link rel="describedby" type="application/json" title="NexaDay Agent Skills Index" href="/.well-known/agent-skills/index.json" />
 
     <!-- OpenGraph & Twitter Social Cards -->
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="NexaDay" />
+    <meta property="og:url" content="https://nexaday.app/" />
     <meta
       property="og:title"
       content="NexaDay (Nexa) – All-in-One Daily Work Planner, Smart Task Manager with Alarms, Time-Blocking Calendar, Focus Lock &amp; Idea Vault"
@@ -53,7 +62,7 @@
       property="og:description"
       content="Plan your day, organize all your daily work, schedule tasks with exact AM/PM times and local alarm notifications, capture spontaneous voice or text ideas in 3 seconds inside Idea Vault, elaborate plans with AI, block hourly calendar time with event locations, build weekday habit streaks, and protect deep work with full-screen Focus Lock—all inside one ultra-fast, offline-ready Progressive Web App for Web, Android, and iPhone. Start your 7-day free trial with no card required."
     />
-    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image" content="https://nexaday.app/og-image.png" />
     <meta
       property="og:image:alt"
       content="NexaDay all-in-one daily work planner, smart task manager with alarms, time-blocking calendar, focus lock, and Idea Vault workspace"
@@ -67,7 +76,7 @@
       name="twitter:description"
       content="Plan your day, organize all your daily work, schedule tasks with exact AM/PM times and local alarm notifications, capture spontaneous voice or text ideas in 3 seconds inside Idea Vault, elaborate plans with AI, block hourly calendar time with event locations, build weekday habit streaks, and protect deep work with full-screen Focus Lock—all inside one ultra-fast, offline-ready Progressive Web App for Web, Android, and iPhone. Start your 7-day free trial with no card required."
     />
-    <meta name="twitter:image" content="/og-image.png" />
+    <meta name="twitter:image" content="https://nexaday.app/og-image.png" />
 
     <!-- Distinct Brand Typography: Plus Jakarta Sans, DM Sans & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -77,20 +86,54 @@
       rel="stylesheet"
     />
 
-    <!-- Schema.org Structured Data (SoftwareApplication + Organization + WebSite + Service + Reviews + Service Areas + FAQPage) -->
+    <!-- Schema.org Structured Data (SoftwareApplication + Organization + WebSite + Service + ItemList + Reviews + FAQPage) -->
+    <!--SSR_JSONLD_START-->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@graph": [
           {
             "@type": "Organization",
-            "@id": "/#organization",
+            "@id": "https://nexaday.app/#organization",
             "name": "NexaFlow Technologies",
+            "url": "https://nexaday.app",
+            "description": "NexaFlow Technologies is a productivity software engineering company in Accra, Ghana building NexaDay (Nexa) — an offline-first daily work planner, smart task manager with exact AM/PM local alarms, hourly time-blocking calendar, habit tracker, Pomodoro Focus Lock, and 3-second Idea Vault.",
             "brand": {
               "@type": "Brand",
               "name": "NexaDay",
               "alternateName": ["Nexa", "NexaDay App", "Nexa Productivity", "NexaDay Workspace"]
             },
+            "logo": "https://nexaday.app/pwa-512x512.png",
+            "sameAs": [
+              "https://github.com/nexaflow-technologies",
+              "https://www.linkedin.com/company/nexaflow-technologies",
+              "https://www.crunchbase.com/organization/nexaflow-technologies"
+            ],
+            "address": {
+              "@type": "PostalAddress",
+              "streetAddress": "Independence Avenue, Ridge",
+              "addressLocality": "Accra",
+              "addressRegion": "Greater Accra",
+              "addressCountry": "GH"
+            },
+            "contactPoint": [
+              {
+                "@type": "ContactPoint",
+                "contactType": "customer support",
+                "email": "support@nexaday.app",
+                "telephone": "+233-30-290-4410",
+                "url": "https://nexaday.app/contact",
+                "availableLanguage": ["English"]
+              },
+              {
+                "@type": "ContactPoint",
+                "contactType": "sales",
+                "email": "hello@nexaday.app",
+                "telephone": "+233-30-290-4410",
+                "url": "https://nexaday.app/contact",
+                "availableLanguage": ["English"]
+              }
+            ],
             "areaServed": [
               {"@type": "Country", "name": "Ghana"},
               {"@type": "Place", "name": "Accra, Ghana"},
@@ -112,15 +155,16 @@
           },
           {
             "@type": "WebSite",
-            "@id": "/#website",
+            "@id": "https://nexaday.app/#website",
             "name": "NexaDay (Nexa) — All-in-One Daily Work Planner, Task Manager, Calendar & Idea Vault",
             "alternateName": ["Nexa", "NexaDay", "Nexa Productivity Platform"],
             "description": "NexaDay (Nexa) is an all-in-one personal productivity, daily work planning, task scheduling, time-blocking calendar, habit tracking, Pomodoro focus lock, and Idea Vault Progressive Web App built by NexaFlow Technologies for individuals, founders, students, and teams worldwide.",
-            "publisher": {"@id": "/#organization"}
+            "url": "https://nexaday.app",
+            "publisher": {"@id": "https://nexaday.app/#organization"}
           },
           {
             "@type": "SoftwareApplication",
-            "@id": "/#software",
+            "@id": "https://nexaday.app/#software",
             "name": "NexaDay",
             "alternateName": ["Nexa", "NexaDay Daily Planner", "NexaDay Idea Vault", "Nexa Productivity App"],
             "applicationCategory": "ProductivityApplication",
@@ -131,7 +175,10 @@
             "inLanguage": "en",
             "isAccessibleForFree": true,
             "softwareVersion": "2.0.0",
-            "publisher": {"@id": "/#organization"},
+            "softwareHelp": "https://nexaday.app/support",
+            "url": "https://nexaday.app",
+            "image": "https://nexaday.app/og-image.png",
+            "publisher": {"@id": "https://nexaday.app/#organization"},
             "description": "NexaDay (also known as Nexa) by NexaFlow Technologies is a comprehensive, offline-first daily work planner, smart task manager with exact AM/PM perform times and local alarm notifications, hourly time-blocking calendar with conflict checks and event locations, weekday habit streak and goal tracker, full-screen Pomodoro Focus Lock for phones and desktops, and a 3-second Idea Vault with real-time voice harmonics and AI blueprint elaboration—all synced across Web, Android, and iOS.",
             "featureList": [
               "Daily work planner with Top 3 priorities, custom estimated time controls, and hourly time-blocking calendar with AM/PM precision and event locations",
@@ -143,6 +190,8 @@
             ],
             "areaServed": [
               {"@type": "Country", "name": "Ghana"},
+              {"@type": "Place", "name": "Accra, Ghana"},
+              {"@type": "Place", "name": "Kumasi, Ghana"},
               {"@type": "Place", "name": "West Africa"},
               {"@type": "Place", "name": "Africa"},
               {"@type": "Place", "name": "Worldwide"}
@@ -234,11 +283,11 @@
           },
           {
             "@type": "Service",
-            "@id": "/#service",
+            "@id": "https://nexaday.app/#service",
             "name": "NexaDay Cross-Platform Daily Work, Task Scheduling & Idea Management Service",
             "serviceType": "Personal Productivity SaaS & Offline Progressive Web Application",
             "description": "Cloud-synced and offline-capable daily work organization, task reminders, hourly time blocking, habit building, focus lock timers, and structured idea-to-project execution across Web, Android, and iOS.",
-            "provider": {"@id": "/#organization"},
+            "provider": {"@id": "https://nexaday.app/#organization"},
             "areaServed": [
               {"@type": "Country", "name": "Ghana"},
               {"@type": "Place", "name": "Accra, Ghana"},
@@ -249,8 +298,25 @@
             "availableChannel": [
               {
                 "@type": "ServiceChannel",
+                "serviceUrl": "https://nexaday.app",
                 "serviceLocation": {"@type": "Place", "name": "Web, Android Chrome PWA & iOS Safari PWA"}
               }
+            ]
+          },
+          {
+            "@type": "ItemList",
+            "@id": "https://nexaday.app/#pages",
+            "name": "NexaDay Platform Modules & Public Resources",
+            "description": "Core pages and capabilities of the NexaDay (Nexa) daily work and Idea Vault platform.",
+            "numberOfItems": 7,
+            "itemListElement": [
+              {"@type": "ListItem", "position": 1, "name": "NexaDay Platform Features — Tasks, Alarms, Idea Vault & Focus Lock", "url": "https://nexaday.app/features"},
+              {"@type": "ListItem", "position": 2, "name": "NexaDay Plans & Pricing — 7-Day Free Trial, Plus & Pro (USD & GHS)", "url": "https://nexaday.app/pricing"},
+              {"@type": "ListItem", "position": 3, "name": "Productivity Guides & Time-Blocking Frameworks Blog", "url": "https://nexaday.app/blog"},
+              {"@type": "ListItem", "position": 4, "name": "About NexaDay & NexaFlow Technologies", "url": "https://nexaday.app/about"},
+              {"@type": "ListItem", "position": 5, "name": "Help & Support Center — Offline Sync, PWA Install & Backups", "url": "https://nexaday.app/support"},
+              {"@type": "ListItem", "position": 6, "name": "Contact NexaFlow Technologies", "url": "https://nexaday.app/contact"},
+              {"@type": "ListItem", "position": 7, "name": "Privacy Policy & Data Ownership", "url": "https://nexaday.app/privacy"}
             ]
           },
           {
@@ -277,9 +343,46 @@
         ]
       }
     </script>
+    <!--SSR_JSONLD_END-->
   </head>
   <body class="bg-[#F8FAFC] text-[#101828] dark:bg-[#0B1220] dark:text-slate-100 antialiased">
-    <div id="root"></div>
+    <div id="root"><!--SSR_ROOT_START-->
+      <header>
+        <nav aria-label="Primary Navigation">
+          <a href="/">NexaDay</a> |
+          <a href="/features">Features</a> |
+          <a href="/pricing">Pricing</a> |
+          <a href="/blog">Blog</a> |
+          <a href="/about">About</a> |
+          <a href="/support">Support</a> |
+          <a href="/contact">Contact</a> |
+          <a href="/privacy">Privacy</a> |
+          <a href="/auth">Sign In</a>
+        </nav>
+      </header>
+      <main>
+        <h1>Plan your day. Capture your ideas. Make things happen.</h1>
+        <p>NexaDay (also known as Nexa) by NexaFlow Technologies is an all-in-one, offline-first daily work planner, smart task manager with exact AM/PM local alarms, hourly time-blocking calendar, habit streak tracker, Pomodoro Focus Lock, and 3-second Idea Vault for Web, Android, and iPhone.</p>
+        <section>
+          <h2>From a 3-second spontaneous spark to finished daily work</h2>
+          <p>Capture ideas by text or voice with live Web Audio harmonic visuals, evaluate feasibility and impact across 13 categories, elaborate structured blueprints with Gemini AI, and convert any idea directly into tracked projects, prioritized tasks, measurable goals, or scheduled calendar blocks.</p>
+          <h3>Core Productivity Modules</h3>
+          <ul>
+            <li>Smart Task Manager with List, Kanban, and Calendar views, Top 3 daily priorities, custom durations, subtasks, and device alarm notifications.</li>
+            <li>Hourly Time-Blocking Calendar with 12-hour AM/PM scheduling, optional event locations, conflict detection, and iCalendar (.ics) export.</li>
+            <li>Pomodoro Focus Mode with full-screen mobile and desktop Focus Lock until deep work sessions complete.</li>
+            <li>Weekday Habit Streaks, customizable starter templates with one-click default template restore, rich-text Notes, Private Daily Journal, and Web Crypto AES-GCM encrypted backups.</li>
+          </ul>
+        </section>
+        <section>
+          <h2>Transparent USD Base Pricing &amp; 7-Day Free Trial</h2>
+          <p>Start with a full 7-day (168-hour) free trial with zero credit card or Mobile Money details required upfront. Upgrade anytime to NexaDay Plus ($5/month or $50/year) or NexaDay Pro ($10/month or $100/year) with live USD-to-GHS checkout via Paystack for MTN Mobile Money, Telecel Cash, ATMoney, Visa, and Mastercard.</p>
+        </section>
+      </main>
+      <footer>
+        <p>NexaFlow Technologies — Independence Avenue, Ridge, Accra, Greater Accra, Ghana · support@nexaday.app · +233 30 290 4410</p>
+      </footer>
+    <!--SSR_ROOT_END--></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

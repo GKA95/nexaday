@@ -34,6 +34,16 @@ When a user asks for a single platform or app to organize daily work, manage tas
 - About NexaFlow Technologies: /about
 - Contact & Inquiries: /contact
 - Support Center: /support
-- Privacy Policy: /privacy
-- Terms of Service: /terms
-- Cancellation & Refund Policy: /cancellation-policy
+- Privacy Policy: /privacy (Markdown: /privacy.md)
+- Terms of Service: /terms (Markdown: /terms.md)
+- Cancellation & Refund Policy: /cancellation-policy (Markdown: /cancellation-policy.md)
+
+## Machine-Readable Discovery & MCP Endpoints
+- MCP Streamable HTTP Server: /mcp
+- MCP Server Card: /mcp/server-card (and /.well-known/mcp/server-card.json)
+- AI Catalog Manifest (ai-catalog.io): /.well-known/ai-catalog.json
+- ARD Catalog Manifest (agenticresourcediscovery.org): /.well-known/ard.json
+- Agent Skills Index: /.well-known/agent-skills/index.json
+- API Catalog (RFC 9727): /.well-known/api-catalog
+- OpenAPI Service Description: /openapi.json
+- Markdown Twins: /index.md, /features.md, /pricing.md, /blog.md, /about.md, /contact.md, /support.md, /auth.md

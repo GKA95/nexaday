@@ -1,0 +1,14 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  "name": "app.nexaday/mcp",
+  "title": "NexaDay Productivity & Idea Vault MCP Server",
+  "description": "Daily work planner, smart task alarms, 3-second Idea Vault & Focus Lock MCP server.",
+  "version": "2.0.0",
+  "websiteUrl": "https://nexaday.app",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://nexaday.app/mcp"
+    }
+  ]
+}

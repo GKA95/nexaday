@@ -24,6 +24,9 @@ export default defineConfig(() => {
           'sitemap.xml',
           'llms.txt',
           'llms-full.txt',
+          'llms.md',
+          'index.md',
+          'openapi.json',
         ],
         manifest: {
           id: '/',
@@ -122,9 +125,13 @@ export default defineConfig(() => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//,
+            /^\/\.well-known\//,
+            /^\/mcp(\/|$)/,
             /^\/robots\.txt$/,
             /^\/sitemap\.xml$/,
             /^\/llms(-full)?\.txt$/,
+            /\.md$/,
+            /^\/openapi\.json$/,
           ],
           clientsClaim: true,
           skipWaiting: true,

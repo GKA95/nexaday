@@ -28,6 +28,12 @@ import {
   requireProductivityAccess,
 } from './server/middleware.ts';
 import {adminRouter} from './server/routes/admin.ts';
+import {
+  createPublicHtmlSsrMiddleware,
+  discoveryRouter,
+  isValidSpaRoute,
+  sendNotFoundResponse,
+} from './server/routes/discovery.ts';
 import {productivityRouter} from './server/routes/productivity.ts';
 import {
   cleanSecretValue,
@@ -75,7 +81,9 @@ async function startServer() {
   getDb();
   refreshUsdToGhsRate(false).catch(() => {});
 
-  // ---------- PUBLIC ENDPOINTS ----------
+  // ---------- PUBLIC DISCOVERY & HEALTH ENDPOINTS ----------
+  app.use(discoveryRouter);
+
   app.get('/api/health', (_req, res) => {
     res.json({ok: true, service: 'nexaday-api', timestamp: new Date().toISOString()});
   });
@@ -924,6 +932,13 @@ async function startServer() {
   // ---------- MOUNT PRODUCTIVITY & ADMIN ROUTERS ----------
   app.use('/api/productivity', productivityRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api', (req, res) => {
+    if (String(req.headers.accept || '').toLowerCase().includes('text/markdown')) {
+      return sendNotFoundResponse(req, res);
+    }
+    res.setHeader('Vary', 'Accept');
+    return res.status(404).json({error: 'NOT_FOUND', message: 'API endpoint not found.'});
+  });
 
   // ---------- VITE MIDDLEWARE (DEV) OR STATIC ASSETS (PROD) ----------
   const isProd = process.env.NODE_ENV === 'production';
@@ -954,12 +969,52 @@ async function startServer() {
       },
       appType: 'spa',
     });
+    const loadDevHtml = async (req: express.Request) => {
+      const raw = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+      return vite.transformIndexHtml(req.originalUrl || '/', raw);
+    };
+    app.use(createPublicHtmlSsrMiddleware(loadDevHtml));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      const p = req.path;
+      if (
+        p.startsWith('/api/') ||
+        p.startsWith('/@') ||
+        p.startsWith('/__') ||
+        p.startsWith('/src/') ||
+        p.startsWith('/node_modules/') ||
+        p.startsWith('/shared/')
+      ) {
+        return next();
+      }
+      if (isValidSpaRoute(p)) return next();
+
+      const lastSegment = p.split('/').pop() || '';
+      const hasExt = /\.[a-z0-9]+$/i.test(lastSegment);
+      if (hasExt) {
+        const pubFile = path.resolve(process.cwd(), 'public', p.replace(/^\/+/, ''));
+        if (
+          fs.existsSync(pubFile) ||
+          /^\/(sw\.js|dev-sw\.js|registerSW\.js|manifest\.webmanifest|workbox-[^/]+\.js)$/.test(p)
+        ) {
+          return next();
+        }
+      }
+
+      return void sendNotFoundResponse(req, res, loadDevHtml);
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const prodIndexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+    app.use(createPublicHtmlSsrMiddleware(async () => prodIndexHtml));
+    app.use(express.static(distDir, {index: false}));
+    app.get('*', (req, res) => {
+      if (isValidSpaRoute(req.path)) {
+        res.setHeader('Vary', 'Accept');
+        return res.send(prodIndexHtml);
+      }
+      return void sendNotFoundResponse(req, res, async () => prodIndexHtml);
     });
   }
 

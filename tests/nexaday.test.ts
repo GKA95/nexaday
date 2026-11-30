@@ -1117,7 +1117,331 @@ describe('Admin Coupon Management (Create, Stop, Edit, Delete)', () => {
   });
 });
 
+describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
+  it('publishes /.well-known/agent-skills/index.json, skill docs, API catalog, OpenAPI spec, markdown alternate, and RFC 8288 Link headers', async () => {
+    const express = (await import('express')).default;
+    const {securityHeadersMiddleware} = await import('../server/security.ts');
+    const {discoveryRouter} = await import('../server/routes/discovery.ts');
+    const {jsonResponse: cfJsonResponse, withSecurityHeaders: cfWithSecurityHeaders} = await import(
+      '../cloudflare/lib/security.ts'
+    );
 
+    const app = express();
+    app.use(securityHeadersMiddleware);
+    app.use(discoveryRouter);
+    app.get('/api/health', (_req, res) => res.json({ok: true}));
 
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const addr = server.address() as import('node:net').AddressInfo;
+      const base = `http://127.0.0.1:${addr.port}`;
+
+      // 1. Agent Skills index
+      const skillsRes = await fetch(`${base}/.well-known/agent-skills/index.json`);
+      expect(skillsRes.status).toBe(200);
+      expect(skillsRes.headers.get('content-type')).toContain('application/json');
+
+      const linkHeader = skillsRes.headers.get('link') || '';
+      expect(linkHeader).toContain('</sitemap.xml>; rel="sitemap"');
+      expect(linkHeader).toContain('</index.md>; rel="alternate"; type="text/markdown"');
+      expect(linkHeader).toContain('</openapi.json>; rel="service-desc"');
+      expect(linkHeader).toContain('</.well-known/api-catalog>; rel="api-catalog"');
+
+      const skillsJson = (await skillsRes.json()) as {
+        $schema: string;
+        name: string;
+        skills: Array<{name: string; type: string; description: string; url: string; digest: string}>;
+      };
+      expect(skillsJson.$schema).toContain('schemas.agentskills.io');
+      expect(skillsJson.skills.length).toBeGreaterThanOrEqual(6);
+      for (const skill of skillsJson.skills) {
+        expect(skill.name.length).toBeGreaterThan(2);
+        expect(skill.description.length).toBeGreaterThan(20);
+        expect(skill.url).toMatch(/^\/\.well-known\/agent-skills\/[^/]+\/SKILL\.md$/);
+        expect(skill.digest).toMatch(/^sha256-[a-f0-9]{64}$/);
+
+        const skillDocRes = await fetch(`${base}${skill.url}`);
+        expect(skillDocRes.status).toBe(200);
+        expect(skillDocRes.headers.get('content-type')).toContain('text/markdown');
+        const skillText = await skillDocRes.text();
+        expect(skillText.length).toBeGreaterThan(40);
+      }
+
+      // 2. API Catalog (RFC 9727)
+      const catalogRes = await fetch(`${base}/.well-known/api-catalog`);
+      expect(catalogRes.status).toBe(200);
+      expect(catalogRes.headers.get('content-type')).toContain('application/linkset+json');
+      const catalogJson = (await catalogRes.json()) as {linkset: Array<Record<string, unknown>>};
+      expect(Array.isArray(catalogJson.linkset)).toBe(true);
+      expect(catalogJson.linkset[0]).toHaveProperty('service-desc');
+      expect(catalogJson.linkset[0]).toHaveProperty('service-doc');
+
+      // 3. OpenAPI Service Description
+      const openapiRes = await fetch(`${base}/openapi.json`);
+      expect(openapiRes.status).toBe(200);
+      expect(openapiRes.headers.get('content-type')).toContain('application/openapi+json');
+      const openapiJson = (await openapiRes.json()) as {openapi: string; paths: Record<string, unknown>};
+      expect(openapiJson.openapi).toBe('3.1.0');
+      expect(openapiJson.paths).toHaveProperty('/api/health');
+
+      // 4. Markdown twins for every public page (must start with a Markdown heading, never <!doctype html>)
+      const {PUBLIC_MARKDOWN_TWINS} = await import('../shared/discovery.ts');
+      const {resolveRouteSeo} = await import('../src/lib/seoConfig.ts');
+      for (const [pageRoute, mdPath] of Object.entries(PUBLIC_MARKDOWN_TWINS)) {
+        const seo = resolveRouteSeo(pageRoute, base);
+        expect(seo.markdownAlternate).toBe(mdPath);
+
+        const twinRes = await fetch(`${base}${mdPath}`);
+        expect(twinRes.status).toBe(200);
+        expect(twinRes.headers.get('content-type')).toContain('text/markdown');
+        const twinText = await twinRes.text();
+        expect(twinText.trimStart().startsWith('# ')).toBe(true);
+        expect(twinText.toLowerCase()).not.toContain('<!doctype html>');
+
+        const headOnlyRes = await fetch(`${base}${pageRoute}`, {headers: {Accept: 'text/markdown'}});
+        expect(headOnlyRes.status).toBe(200);
+        expect(headOnlyRes.headers.get('content-type')).toContain('text/markdown');
+        expect(headOnlyRes.headers.get('link')).toContain(`<${mdPath}>; rel="alternate"; type="text/markdown"`);
+      }
+
+      // 5. ARD (/.well-known/ard.json), AI Catalog (/.well-known/ai-catalog.json), & MCP Server Card
+      for (const catalogPath of ['/.well-known/ard.json', '/.well-known/ai-catalog.json']) {
+        const ardRes = await fetch(`${base}${catalogPath}`);
+        expect(ardRes.status).toBe(200);
+        expect(ardRes.headers.get('content-type')).toContain('application/json');
+        const ardJson = (await ardRes.json()) as {
+          specVersion: string;
+          host: {displayName: string; identifier: string};
+          entries: Array<{
+            identifier: string;
+            displayName: string;
+            type: string;
+            url: string;
+            description: string;
+          }>;
+        };
+        expect(ardJson.specVersion).toBe('0.91');
+        expect(ardJson.entries.length).toBeGreaterThanOrEqual(1);
+        const mcpEntry = ardJson.entries.find((e) => e.type === 'application/mcp-server-card+json');
+        expect(Boolean(mcpEntry)).toBe(true);
+        expect(mcpEntry!.identifier).toMatch(/^urn:air:[^:]+:mcp:/);
+        expect(mcpEntry!.url).toBe(`${base}/mcp/server-card`);
+      }
+
+      const cardRes = await fetch(`${base}/mcp/server-card`);
+      expect(cardRes.status).toBe(200);
+      const cardJson = (await cardRes.json()) as {
+        $schema: string;
+        name: string;
+        description: string;
+        version: string;
+        remotes: Array<{type: string; url: string}>;
+        tools?: unknown;
+      };
+      expect(cardJson.$schema).toBe(
+        'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json'
+      );
+      expect(cardJson.name).toBe('app.nexaday/mcp');
+      expect(cardJson.description.length).toBeLessThanOrEqual(100);
+      expect(cardJson.version).toBe('2.0.0');
+      expect(cardJson.remotes[0].type).toBe('streamable-http');
+      expect(cardJson.remotes[0].url).toBe(`${base}/mcp`);
+      expect(cardJson.tools).toBeUndefined();
+
+      const mcpInitRes = await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'initialize'}),
+      });
+      expect(mcpInitRes.status).toBe(200);
+      const mcpInitJson = (await mcpInitRes.json()) as {result: {serverInfo: {name: string}}};
+      expect(mcpInitJson.result.serverInfo.name).toBe('nexaday-mcp');
+
+      // 6. Cloudflare Worker response helpers also include RFC 8288 Link header
+      const cfRes = cfJsonResponse({ok: true});
+      expect(cfRes.headers.get('Link')).toContain('</sitemap.xml>; rel="sitemap"');
+      expect(cfRes.headers.get('Link')).toContain('</.well-known/ard.json>; rel="ard"');
+      expect(cfRes.headers.get('Link')).toContain('</.well-known/ai-catalog.json>; rel="ai-catalog"');
+      const wrappedRes = cfWithSecurityHeaders(new Response('ok'), '/features');
+      expect(wrappedRes.headers.get('Link')).toContain('</features.md>; rel="alternate"; type="text/markdown"');
+      expect(wrappedRes.headers.get('Link')).toContain('</openapi.json>; rel="service-desc"');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('serves >= 500 chars raw HTML with sequential headings, canonical/og signals, Organization & ItemList JSON-LD, /llms.md, and Markdown/HTML content negotiation with Vary: Accept', async () => {
+    const express = (await import('express')).default;
+    const fsNode = await import('node:fs');
+    const pathNode = await import('node:path');
+    const {securityHeadersMiddleware} = await import('../server/security.ts');
+    const {createPublicHtmlSsrMiddleware, discoveryRouter} = await import(
+      '../server/routes/discovery.ts'
+    );
+    const {prefersMarkdown, PUBLIC_PAGE_HTML} = await import('../shared/discovery.ts');
+
+    // Test q-value MIME negotiation directly
+    expect(prefersMarkdown('text/markdown')).toBe(true);
+    expect(prefersMarkdown('text/markdown, text/html;q=0.9')).toBe(true);
+    expect(prefersMarkdown('text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8')).toBe(
+      false
+    );
+    expect(prefersMarkdown('*/*')).toBe(false);
+
+    const rawIndexHtml = fsNode.readFileSync(
+      pathNode.resolve(process.cwd(), 'index.html'),
+      'utf8'
+    );
+
+    const app = express();
+    app.use(securityHeadersMiddleware);
+    app.use(discoveryRouter);
+    app.use(createPublicHtmlSsrMiddleware(async () => rawIndexHtml));
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const addr = server.address() as import('node:net').AddressInfo;
+      const base = `http://127.0.0.1:${addr.port}`;
+
+      // 1. Static root /llms.md cold-discovery markdown
+      const llmsMdRes = await fetch(`${base}/llms.md`);
+      expect(llmsMdRes.status).toBe(200);
+      expect(llmsMdRes.headers.get('content-type')).toContain('text/markdown');
+      const llmsMdText = await llmsMdRes.text();
+      expect(llmsMdText.trimStart().startsWith('# ')).toBe(true);
+
+      // 2. Content negotiation on homepage /: text/markdown vs text/html
+      const mdHome = await fetch(`${base}/`, {headers: {Accept: 'text/markdown'}});
+      expect(mdHome.status).toBe(200);
+      expect(mdHome.headers.get('content-type')).toContain('text/markdown');
+      expect(mdHome.headers.get('vary')).toContain('Accept');
+      expect((await mdHome.text()).trimStart().startsWith('# ')).toBe(true);
+
+      const htmlHome = await fetch(`${base}/`, {headers: {Accept: 'text/html'}});
+      expect(htmlHome.status).toBe(200);
+      expect(htmlHome.headers.get('content-type')).toContain('text/html');
+      expect(htmlHome.headers.get('vary')).toContain('Accept');
+      const homeHtmlText = await htmlHome.text();
+
+      // Head signals: lang, canonical, og:type, og:image
+      expect(homeHtmlText).toMatch(/<html\s+lang="en"/i);
+      expect(homeHtmlText).toContain(`<link rel="canonical" href="${base}/"`);
+      expect(homeHtmlText).toContain('<meta property="og:type" content="website"');
+      expect(homeHtmlText).toContain(`<meta property="og:image" content="${base}/og-image.png"`);
+
+      // Extract JSON-LD graph and assert Organization verification fields & ItemList
+      const jsonLdMatch = homeHtmlText.match(
+        /<script type="application\/ld\+json">([\s\S]*?)<\/script>/i
+      );
+      expect(Boolean(jsonLdMatch?.[1])).toBe(true);
+      const parsedLd = JSON.parse(jsonLdMatch![1]) as {'@graph': Array<Record<string, unknown>>};
+      const org = parsedLd['@graph'].find((n) => n['@type'] === 'Organization') as Record<
+        string,
+        unknown
+      >;
+      expect(Boolean(org)).toBe(true);
+      expect(String(org.description || '').length).toBeGreaterThan(50);
+      expect(org.url).toBe(base);
+      expect(org.logo).toBe(`${base}/pwa-512x512.png`);
+      expect(Array.isArray(org.sameAs) && org.sameAs.length).toBeGreaterThanOrEqual(2);
+      expect((org.address as Record<string, unknown>)?.['@type']).toBe('PostalAddress');
+      expect(Array.isArray(org.contactPoint) && org.contactPoint.length).toBeGreaterThanOrEqual(1);
+      expect(parsedLd['@graph'].some((n) => n['@type'] === 'ItemList')).toBe(true);
+      expect(parsedLd['@graph'].some((n) => n['@type'] === 'FAQPage')).toBe(true);
+
+      // 3. Check raw HTML text length >= 500 chars & sequential headings on /, /about, /contact, /privacy, /features, /pricing
+      for (const route of Object.keys(PUBLIC_PAGE_HTML)) {
+        const res = await fetch(`${base}${route}`, {headers: {Accept: 'text/html'}});
+        expect(res.status).toBe(200);
+        expect(res.headers.get('vary')).toContain('Accept');
+        const html = await res.text();
+        const mainMatch = html.match(/<main>([\s\S]*?)<\/main>/i);
+        expect(Boolean(mainMatch?.[1])).toBe(true);
+        const plainMainText = mainMatch![1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        expect(plainMainText.length).toBeGreaterThanOrEqual(500);
+
+        const headings = Array.from(mainMatch![1].matchAll(/<h([1-6])\b/gi)).map((m) =>
+          Number(m[1])
+        );
+        expect(headings[0]).toBe(1);
+        expect(headings.filter((h) => h === 1)).toHaveLength(1);
+        for (let i = 1; i < headings.length; i++) {
+          expect(headings[i] - headings[i - 1]).toBeLessThanOrEqual(1);
+        }
+      }
+
+      // 4. Real HTTP 404 with Markdown error body pointing to docs, sitemap & llms.txt
+      const {sendNotFoundResponse} = await import('../server/routes/discovery.ts');
+      app.use((req, res) => void sendNotFoundResponse(req, res, async () => rawIndexHtml));
+
+      const notFoundMd = await fetch(`${base}/some-path-that-does-not-exist`, {
+        headers: {Accept: 'text/markdown'},
+      });
+      expect(notFoundMd.status).toBe(404);
+      expect(notFoundMd.headers.get('content-type')).toContain('text/markdown');
+      expect(notFoundMd.headers.get('vary')).toContain('Accept');
+      const notFoundMdText = await notFoundMd.text();
+      expect(notFoundMdText.trimStart().startsWith('# 404')).toBe(true);
+      expect(notFoundMdText.length).toBeGreaterThanOrEqual(80);
+      expect(notFoundMdText).toContain('/llms.txt');
+      expect(notFoundMdText).toContain('/sitemap.xml');
+
+      const notFoundHtml = await fetch(`${base}/some-path-that-does-not-exist`, {
+        headers: {Accept: 'text/html'},
+      });
+      expect(notFoundHtml.status).toBe(404);
+      expect(notFoundHtml.headers.get('content-type')).toContain('text/html');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('registers WebMCP tools via document.modelContext.registerTool() and falls back to navigator.modelContext', async () => {
+    const {registerNexaDayWebMcpTools} = await import('../src/lib/webmcp.ts');
+
+    const docTools: Array<{name: string; description: string}> = [];
+    const navTools: Array<{name: string; description: string}> = [];
+    const origDoc = (globalThis as any).document;
+    const navObj = (globalThis as any).navigator as Record<string, unknown>;
+    const hadNavModelContext = navObj && 'modelContext' in navObj;
+    const origNavModelContext = navObj?.modelContext;
+
+    try {
+      // Primary: document.modelContext.registerTool()
+      (globalThis as any).document = {
+        modelContext: {
+          registerTool: (t: {name: string; description: string}) => docTools.push(t),
+        },
+      };
+      navObj.modelContext = {
+        registerTool: (t: {name: string; description: string}) => navTools.push(t),
+      };
+      const cleanupDoc = registerNexaDayWebMcpTools(() => {});
+      expect(docTools.length).toBeGreaterThanOrEqual(4);
+      expect(docTools.some((t) => t.name === 'navigate_nexaday')).toBe(true);
+      expect(navTools).toHaveLength(0);
+      cleanupDoc();
+
+      // Trailing fallback: navigator.modelContext when document.modelContext absent
+      (globalThis as any).document = {};
+      const cleanupNav = registerNexaDayWebMcpTools(() => {});
+      expect(navTools.length).toBeGreaterThanOrEqual(4);
+      cleanupNav();
+    } finally {
+      (globalThis as any).document = origDoc;
+      if (hadNavModelContext) {
+        navObj.modelContext = origNavModelContext;
+      } else {
+        delete navObj.modelContext;
+      }
+    }
+  });
+});
 
 

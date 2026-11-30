@@ -24,8 +24,13 @@
 - [About NexaFlow Technologies](/about): Company mission and product philosophy.
 - [Support & Contact](/contact): Customer support and institutional inquiries.
 
-## Technical Highlights
+## Technical Highlights & Machine-Readable Discovery
 - Works online and offline with local IndexedDB caching and automatic cloud synchronization.
 - Voice dictation with real-time Web Audio harmonic spectrum feedback.
 - Installable directly from Chrome, Edge, or Safari with zero app store friction.
+- **MCP Server**: `/mcp` (Server Card at `/mcp/server-card` and `/.well-known/mcp/server-card.json`)
+- **AI Catalog & ARD Manifests**: `/.well-known/ai-catalog.json` and `/.well-known/ard.json`
+- **Agent Skills Index**: `/.well-known/agent-skills/index.json`
+- **API Catalog (RFC 9727) & OpenAPI**: `/.well-known/api-catalog` and `/openapi.json`
+- **Markdown Twins**: `/index.md`, `/features.md`, `/pricing.md`, `/blog.md`, `/about.md`, `/support.md`, `/contact.md`
 - Full documentation for AI agents available at [llms-full.txt](/llms-full.txt).

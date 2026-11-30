@@ -1,0 +1,131 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NexaDay (Nexa) Platform API",
+    "version": "2.0.0",
+    "summary": "Public discovery, pricing, workspace productivity, AI planning, template management, and Paystack USD/GHS billing API for NexaDay by NexaFlow Technologies.",
+    "description": "REST API backing NexaDay — an offline-first daily work planner, task manager with local alarms, Idea Vault, time-blocking calendar, focus mode, habits, notes, and Paystack billing workspace.",
+    "contact": {
+      "name": "NexaFlow Technologies Support",
+      "url": "https://nexaday.app/contact"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://nexaday.app"
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "API Health Check",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Service operational status and timestamp"
+          }
+        }
+      }
+    },
+    "/api/public/pricing": {
+      "get": {
+        "summary": "Public Plans & Live USD/GHS Exchange Rate",
+        "operationId": "getPublicPricing",
+        "responses": {
+          "200": {
+            "description": "Active USD plans (Trial, Plus, Pro), live approved USD/GHS exchange rate, and calculated GHS amounts"
+          }
+        }
+      }
+    },
+    "/api/public/cms": {
+      "get": {
+        "summary": "Published Templates, Blog Guides & Public Copy",
+        "operationId": "getPublicCms",
+        "responses": {
+          "200": {
+            "description": "Published workspace templates, productivity guides, and CMS blocks"
+          }
+        }
+      }
+    },
+    "/api/productivity/tasks": {
+      "get": {
+        "summary": "List Workspace Tasks (Authenticated)",
+        "operationId": "listTasks",
+        "responses": {
+          "200": {
+            "description": "User tasks with AM/PM schedule times, priorities, and subtasks"
+          },
+          "401": {
+            "description": "Authentication required"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Workspace Task (Authenticated)",
+        "operationId": "createTask",
+        "responses": {
+          "201": {
+            "description": "Created task record"
+          }
+        }
+      }
+    },
+    "/api/productivity/ideas": {
+      "get": {
+        "summary": "List Idea Vault Records (Authenticated)",
+        "operationId": "listIdeas",
+        "responses": {
+          "200": {
+            "description": "Captured and elaborated Idea Vault items"
+          }
+        }
+      }
+    },
+    "/api/productivity/calendar": {
+      "get": {
+        "summary": "List Calendar Time Blocks (Authenticated)",
+        "operationId": "listCalendarBlocks",
+        "responses": {
+          "200": {
+            "description": "Scheduled AM/PM calendar events and locations"
+          }
+        }
+      }
+    },
+    "/api/productivity/templates/state": {
+      "get": {
+        "summary": "Get User Default & Active Template State (Authenticated)",
+        "operationId": "getTemplateState",
+        "responses": {
+          "200": {
+            "description": "Current active template, previous snapshot, and saved default template"
+          }
+        }
+      }
+    },
+    "/api/ai/local-insights": {
+      "post": {
+        "summary": "Run Offline Deterministic Rule-Based Insights (0 Credits, Authenticated)",
+        "operationId": "runLocalInsights",
+        "responses": {
+          "200": {
+            "description": "Top 3 priorities, scheduling conflicts, and actionable recommendations"
+          }
+        }
+      }
+    },
+    "/api/ai/generate": {
+      "post": {
+        "summary": "Run Privacy-Guarded Gemini Planning or Idea Elaboration (Authenticated)",
+        "operationId": "generateAiPlan",
+        "responses": {
+          "200": {
+            "description": "Structured JSON blueprint, action steps, and validation questions"
+          }
+        }
+      }
+    }
+  }
+}
