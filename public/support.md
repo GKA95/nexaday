@@ -1,3 +1,10 @@
+---
+title: "NexaDay Help & Support Center"
+description: "Guides for installing the NexaDay PWA on Android, iOS, and desktop, configuring AM/PM task alarms, working offline, restoring default templates, and exporting AES-GCM backups."
+canonical: "https://nexaday.app/support"
+last-updated: "2026-11-30"
+---
+
 # NexaDay Help & Support Center
 
 ## Common Topics

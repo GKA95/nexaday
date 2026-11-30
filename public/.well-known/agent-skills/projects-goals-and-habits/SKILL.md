@@ -1,3 +1,10 @@
+---
+title: "Projects, Goals, Weekday Habit Streaks & Customizable Templates"
+description: "Track milestone-driven projects with real completion percentages, multi-timeframe goals, weekday habit streaks, and customizable workflow templates including one-click setting of a default template and reverting back to it."
+canonical: "https://nexaday.app/.well-known/agent-skills/projects-goals-and-habits/SKILL.md"
+last-updated: "2026-11-30"
+---
+
 # Projects, Goals, Weekday Habit Streaks & Customizable Templates
 
 ## Overview

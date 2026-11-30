@@ -1,3 +1,10 @@
+---
+title: "NexaDay Blog — Daily Work Frameworks & Productivity Guides"
+description: "Practical frameworks for organizing daily work, capturing ideas in 3 seconds, protecting deep work with Focus Lock, and building weekday habit streaks."
+canonical: "https://nexaday.app/blog"
+last-updated: "2026-11-30"
+---
+
 # NexaDay Blog — Daily Work Frameworks & Productivity Guides
 
 ## Featured Guides

@@ -14,6 +14,24 @@ export const PUBLIC_MARKDOWN_TWINS: Record<string, string> = {
   '/cancellation-policy': '/cancellation-policy.md',
 };
 
+const MARKDOWN_TO_CANONICAL_PAGE: Record<string, string> = Object.fromEntries(
+  Object.entries(PUBLIC_MARKDOWN_TWINS).map(([pagePath, mdPath]) => [mdPath, pagePath])
+);
+
+export const DEFAULT_LAST_UPDATED = '2026-11-30';
+
+export function resolveCanonicalPath(pathname = '/'): string {
+  const trimmed = pathname.replace(/\/+$/, '') || '/';
+  const lower = trimmed.toLowerCase();
+  if (MARKDOWN_TO_CANONICAL_PAGE[lower]) {
+    return MARKDOWN_TO_CANONICAL_PAGE[lower];
+  }
+  if (PUBLIC_MARKDOWN_TWINS[lower]) {
+    return lower;
+  }
+  return trimmed;
+}
+
 export function resolveMarkdownTwinPath(pathname = '/'): string {
   const clean = (pathname.toLowerCase().replace(/\/+$/, '') || '/') as string;
   if (PUBLIC_MARKDOWN_TWINS[clean]) {
@@ -25,9 +43,45 @@ export function resolveMarkdownTwinPath(pathname = '/'): string {
   return '/index.md';
 }
 
-export function buildRfc8288LinkHeader(pathname = '/'): string {
-  const mdPath = resolveMarkdownTwinPath(pathname);
+function yamlQuotedString(val: string): string {
+  return `"${val.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ')}"`;
+}
+
+export function wrapMarkdownFrontmatter(params: {
+  title: string;
+  description: string;
+  canonical: string;
+  lastUpdated?: string;
+  body: string;
+}): string {
+  const lastUpdated = params.lastUpdated || DEFAULT_LAST_UPDATED;
   return [
+    '---',
+    `title: ${yamlQuotedString(params.title)}`,
+    `description: ${yamlQuotedString(params.description)}`,
+    `canonical: ${yamlQuotedString(params.canonical)}`,
+    `last-updated: ${yamlQuotedString(lastUpdated)}`,
+    '---',
+    '',
+    params.body.trimStart(),
+  ].join('\n');
+}
+
+function applyOriginToMarkdown(md: string, origin?: string): string {
+  const cleanOrigin = (origin || '').trim().replace(/\/+$/, '');
+  if (!cleanOrigin || cleanOrigin === 'https://nexaday.app') {
+    return md;
+  }
+  return md.replace(/https:\/\/nexaday\.app/g, cleanOrigin);
+}
+
+export function buildRfc8288LinkHeader(pathname = '/', origin = ''): string {
+  const mdPath = resolveMarkdownTwinPath(pathname);
+  const canonicalPath = resolveCanonicalPath(pathname);
+  const cleanOrigin = (origin || '').trim().replace(/\/+$/, '');
+  const canonicalHref = cleanOrigin ? `${cleanOrigin}${canonicalPath}` : canonicalPath;
+  return [
+    `<${canonicalHref}>; rel="canonical"`,
     '</sitemap.xml>; rel="sitemap"; type="application/xml"',
     `<${mdPath}>; rel="alternate"; type="text/markdown"`,
     '</openapi.json>; rel="service-desc"; type="application/openapi+json"',
@@ -53,7 +107,12 @@ export const AGENT_SKILL_DEFINITIONS: AgentSkillDefinition[] = [
     title: 'Daily Work Planner & Hourly Time-Blocking Calendar',
     description:
       'Organize daily work with Top 3 daily priorities, custom estimated time controls, exact AM/PM calendar scheduling, automatic overlap conflict detection, event locations, and standard .ics calendar export.',
-    markdown: `# Daily Work Planner & Hourly Time-Blocking Calendar
+    markdown: wrapMarkdownFrontmatter({
+      title: 'Daily Work Planner & Hourly Time-Blocking Calendar',
+      description:
+        'Organize daily work with Top 3 daily priorities, custom estimated time controls, exact AM/PM calendar scheduling, automatic overlap conflict detection, event locations, and standard .ics calendar export.',
+      canonical: 'https://nexaday.app/.well-known/agent-skills/daily-work-planner/SKILL.md',
+      body: `# Daily Work Planner & Hourly Time-Blocking Calendar
 
 ## Overview
 NexaDay (Nexa) unifies daily work prioritization and calendar time blocking in one fast workspace.
@@ -71,13 +130,19 @@ NexaDay (Nexa) unifies daily work prioritization and calendar time blocking in o
 - \`DELETE /api/productivity/calendar/:id\` — Remove an event
 - \`GET /api/productivity/exports/ics\` — Export calendar as \`.ics\`
 `,
+    }),
   },
   {
     name: 'smart-task-management',
     title: 'Smart Task Manager & Local Device Alarms',
     description:
       'Create and track tasks in List, Kanban, or Calendar views with priority levels (Critical, High, Medium, Low), subtasks, recurring rules, exact AM/PM scheduled perform times, and local browser/PWA notification alarms.',
-    markdown: `# Smart Task Manager & Local Device Alarms
+    markdown: wrapMarkdownFrontmatter({
+      title: 'Smart Task Manager & Local Device Alarms',
+      description:
+        'Create and track tasks in List, Kanban, or Calendar views with priority levels (Critical, High, Medium, Low), subtasks, recurring rules, exact AM/PM scheduled perform times, and local browser/PWA notification alarms.',
+      canonical: 'https://nexaday.app/.well-known/agent-skills/smart-task-management/SKILL.md',
+      body: `# Smart Task Manager & Local Device Alarms
 
 ## Overview
 Manage actionable tasks with full offline resilience and exact-time local reminders.
@@ -94,13 +159,19 @@ Manage actionable tasks with full offline resilience and exact-time local remind
 - \`PATCH /api/productivity/tasks/:id\` — Update task status, time, subtasks, or completion
 - \`DELETE /api/productivity/tasks/:id\` — Soft-delete task
 `,
+    }),
   },
   {
     name: 'idea-vault-and-voice-capture',
     title: '3-Second Idea Vault, Voice Harmonics & AI Blueprint Elaboration',
     description:
       'Capture spontaneous ideas in under 3 seconds by text or voice with live harmonic spectrum visualization, score feasibility and impact across 13 categories, elaborate ideas into structured blueprints via Gemini AI, and convert any idea into a Project, Task, Goal, or Calendar block in one click.',
-    markdown: `# 3-Second Idea Vault, Voice Harmonics & AI Blueprint Elaboration
+    markdown: wrapMarkdownFrontmatter({
+      title: '3-Second Idea Vault, Voice Harmonics & AI Blueprint Elaboration',
+      description:
+        'Capture spontaneous ideas in under 3 seconds by text or voice with live harmonic spectrum visualization, score feasibility and impact across 13 categories, elaborate ideas into structured blueprints via Gemini AI, and convert any idea into a Project, Task, Goal, or Calendar block in one click.',
+      canonical: 'https://nexaday.app/.well-known/agent-skills/idea-vault-and-voice-capture/SKILL.md',
+      body: `# 3-Second Idea Vault, Voice Harmonics & AI Blueprint Elaboration
 
 ## Overview
 Never lose a spontaneous thought—capture immediately and turn raw sparks into structured execution.
@@ -118,13 +189,19 @@ Never lose a spontaneous thought—capture immediately and turn raw sparks into 
 - \`POST /api/productivity/ideas/:id/convert\` — Convert idea into task/project/goal/event
 - \`POST /api/ai/generate\` — Run privacy-guarded AI elaboration (\`operationType: "idea_development"\`)
 `,
+    }),
   },
   {
     name: 'focus-mode-and-distraction-lock',
     title: 'Pomodoro Focus Mode & Full-Screen Distraction Lock',
     description:
       'Run timestamp-persistent Pomodoro focus and break timers with an optional full-screen Focus Lock overlay on mobile and desktop that prevents workspace navigation and distractions until the scheduled focus session completes.',
-    markdown: `# Pomodoro Focus Mode & Full-Screen Distraction Lock
+    markdown: wrapMarkdownFrontmatter({
+      title: 'Pomodoro Focus Mode & Full-Screen Distraction Lock',
+      description:
+        'Run timestamp-persistent Pomodoro focus and break timers with an optional full-screen Focus Lock overlay on mobile and desktop that prevents workspace navigation and distractions until the scheduled focus session completes.',
+      canonical: 'https://nexaday.app/.well-known/agent-skills/focus-mode-and-distraction-lock/SKILL.md',
+      body: `# Pomodoro Focus Mode & Full-Screen Distraction Lock
 
 ## Overview
 Protect deep work on mobile phones and desktop browsers with persistent focus sessions.
@@ -138,13 +215,19 @@ Protect deep work on mobile phones and desktop browsers with persistent focus se
 - \`GET /api/productivity/focus\` — List completed and active focus sessions
 - \`POST /api/productivity/focus\` — Record a focus session
 `,
+    }),
   },
   {
     name: 'projects-goals-and-habits',
     title: 'Projects, Goals, Weekday Habit Streaks & Customizable Templates',
     description:
       'Track milestone-driven projects with real completion percentages, multi-timeframe goals, weekday habit streaks, and customizable workflow templates including one-click setting of a default template and reverting back to it.',
-    markdown: `# Projects, Goals, Weekday Habit Streaks & Customizable Templates
+    markdown: wrapMarkdownFrontmatter({
+      title: 'Projects, Goals, Weekday Habit Streaks & Customizable Templates',
+      description:
+        'Track milestone-driven projects with real completion percentages, multi-timeframe goals, weekday habit streaks, and customizable workflow templates including one-click setting of a default template and reverting back to it.',
+      canonical: 'https://nexaday.app/.well-known/agent-skills/projects-goals-and-habits/SKILL.md',
+      body: `# Projects, Goals, Weekday Habit Streaks & Customizable Templates
 
 ## Overview
 Connect daily execution to long-term projects, measurable goals, consistent habits, and reusable workspace templates.
@@ -162,13 +245,19 @@ Connect daily execution to long-term projects, measurable goals, consistent habi
 - \`POST /api/productivity/templates/default\` — Save default template
 - \`POST /api/productivity/templates/revert-default\` — Revert back to default template
 `,
+    }),
   },
   {
     name: 'notes-and-private-journal',
     title: 'Rich-Text Notes, Private Daily Journal & Global Workspace Search',
     description:
       'Write sanitized rich-text notes, maintain private morning and evening reflection journals excluded from external unpaid AI tiers, and search instantly across tasks, ideas, projects, goals, habits, notes, and calendar blocks.',
-    markdown: `# Rich-Text Notes, Private Daily Journal & Global Workspace Search
+    markdown: wrapMarkdownFrontmatter({
+      title: 'Rich-Text Notes, Private Daily Journal & Global Workspace Search',
+      description:
+        'Write sanitized rich-text notes, maintain private morning and evening reflection journals excluded from external unpaid AI tiers, and search instantly across tasks, ideas, projects, goals, habits, notes, and calendar blocks.',
+      canonical: 'https://nexaday.app/.well-known/agent-skills/notes-and-private-journal/SKILL.md',
+      body: `# Rich-Text Notes, Private Daily Journal & Global Workspace Search
 
 ## Overview
 Keep structured knowledge and private personal reflections organized alongside your daily work.
@@ -183,13 +272,19 @@ Keep structured knowledge and private personal reflections organized alongside y
 - \`GET /api/productivity/journal\`, \`POST /api/productivity/journal\`
 - \`GET /api/productivity/search\` — Cross-module workspace search
 `,
+    }),
   },
   {
     name: 'offline-pwa-and-encrypted-backups',
     title: 'Offline-First PWA Sync & AES-GCM Encrypted Backups',
     description:
       'Install NexaDay on Android, iOS, or Desktop as an offline-capable Progressive Web App powered by IndexedDB caching, live offline sync status detection, and client-side AES-GCM encrypted JSON, CSV, and .ics backups.',
-    markdown: `# Offline-First PWA Sync & AES-GCM Encrypted Backups
+    markdown: wrapMarkdownFrontmatter({
+      title: 'Offline-First PWA Sync & AES-GCM Encrypted Backups',
+      description:
+        'Install NexaDay on Android, iOS, or Desktop as an offline-capable Progressive Web App powered by IndexedDB caching, live offline sync status detection, and client-side AES-GCM encrypted JSON, CSV, and .ics backups.',
+      canonical: 'https://nexaday.app/.well-known/agent-skills/offline-pwa-and-encrypted-backups/SKILL.md',
+      body: `# Offline-First PWA Sync & AES-GCM Encrypted Backups
 
 ## Overview
 Work reliably with or without internet access and keep full ownership of your data.
@@ -204,13 +299,19 @@ Work reliably with or without internet access and keep full ownership of your da
 - \`GET /api/productivity/exports/csv\` — Task CSV export
 - \`GET /api/productivity/exports/ics\` — Calendar \`.ics\` export
 `,
+    }),
   },
   {
     name: 'ai-planning-and-billing-api',
     title: 'Controlled AI Planning & Live USD/GHS Paystack Billing',
     description:
       'Access privacy-guarded Gemini planning and deterministic offline rule-based insights, 168-hour no-card free trials, coupon validation, and live USD-to-GHS exchange-rate locked Paystack Mobile Money and card checkout.',
-    markdown: `# Controlled AI Planning & Live USD/GHS Paystack Billing
+    markdown: wrapMarkdownFrontmatter({
+      title: 'Controlled AI Planning & Live USD/GHS Paystack Billing',
+      description:
+        'Access privacy-guarded Gemini planning and deterministic offline rule-based insights, 168-hour no-card free trials, coupon validation, and live USD-to-GHS exchange-rate locked Paystack Mobile Money and card checkout.',
+      canonical: 'https://nexaday.app/.well-known/agent-skills/ai-planning-and-billing-api/SKILL.md',
+      body: `# Controlled AI Planning & Live USD/GHS Paystack Billing
 
 ## Overview
 Transparent pricing, local rule-based productivity intelligence, and privacy-safe Gemini planning.
@@ -227,6 +328,7 @@ Transparent pricing, local rule-based productivity intelligence, and privacy-saf
 - \`POST /api/ai/local-insights\` — Zero-credit offline productivity analysis
 - \`POST /api/ai/generate\` — Controlled Gemini planning & Idea Vault elaboration
 `,
+    }),
   },
 ];
 
@@ -235,7 +337,7 @@ function sha256HexDigest(content: string): string {
 }
 
 export function buildAgentSkillsIndex(origin = 'https://nexaday.app') {
-  const baseUrl = origin.replace(/\/+$/, '');
+  const baseUrl = (origin || 'https://nexaday.app').replace(/\/+$/, '');
   return {
     $schema: 'https://schemas.agentskills.io/discovery/0.2.0/schema.json',
     name: 'NexaDay (Nexa) by NexaFlow Technologies',
@@ -248,14 +350,14 @@ export function buildAgentSkillsIndex(origin = 'https://nexaday.app') {
       type: 'skill-md',
       description: skill.description,
       url: `/.well-known/agent-skills/${skill.name}/SKILL.md`,
-      digest: sha256HexDigest(skill.markdown),
+      digest: sha256HexDigest(applyOriginToMarkdown(skill.markdown, baseUrl)),
     })),
   };
 }
 
-export function getAgentSkillMarkdown(skillName: string): string | null {
+export function getAgentSkillMarkdown(skillName: string, origin = 'https://nexaday.app'): string | null {
   const found = AGENT_SKILL_DEFINITIONS.find((s) => s.name === skillName);
-  return found ? found.markdown : null;
+  return found ? applyOriginToMarkdown(found.markdown, origin) : null;
 }
 
 export function buildMcpServerCard(origin = 'https://nexaday.app') {
@@ -419,18 +521,80 @@ export function handleMcpJsonRpc(body: unknown, origin: string): {status: number
           tools: [
             {
               name: 'get_nexaday_overview',
+              title: 'Get NexaDay Overview',
               description: 'Get full overview of NexaDay (Nexa) capabilities and workflows.',
-              inputSchema: {type: 'object', properties: {}},
+              inputSchema: {
+                type: 'object',
+                properties: {},
+                additionalProperties: false,
+              },
+              annotations: {
+                title: 'Get NexaDay Overview',
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+                openWorldHint: false,
+              },
             },
             {
               name: 'get_nexaday_plans',
-              description: 'Get NexaDay Free Trial, Plus, and Pro USD pricing and Paystack GHS conversion details.',
-              inputSchema: {type: 'object', properties: {}},
+              title: 'Get NexaDay Pricing Plans',
+              description:
+                'Get NexaDay Free Trial, Plus, and Pro USD pricing and Paystack GHS conversion details.',
+              inputSchema: {
+                type: 'object',
+                properties: {},
+                additionalProperties: false,
+              },
+              annotations: {
+                title: 'Get NexaDay Pricing Plans',
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+                openWorldHint: false,
+              },
             },
             {
               name: 'list_nexaday_skills',
+              title: 'List NexaDay Agent Skills',
               description: 'List all Agent Skills supported by NexaDay.',
-              inputSchema: {type: 'object', properties: {}},
+              inputSchema: {
+                type: 'object',
+                properties: {},
+                additionalProperties: false,
+              },
+              annotations: {
+                title: 'List NexaDay Agent Skills',
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+                openWorldHint: false,
+              },
+            },
+            {
+              name: 'get_nexaday_page_markdown',
+              title: 'Get NexaDay Markdown Page',
+              description:
+                'Retrieve the structured Markdown twin for any public NexaDay page such as /features.md, /pricing.md, /about.md, /contact.md, /support.md, or /privacy.md.',
+              inputSchema: {
+                type: 'object',
+                properties: {
+                  path: {
+                    type: 'string',
+                    description:
+                      'Markdown page path (e.g. /index.md, /features.md, /pricing.md, /about.md, /contact.md, /privacy.md).',
+                  },
+                },
+                required: ['path'],
+                additionalProperties: false,
+              },
+              annotations: {
+                title: 'Get NexaDay Markdown Page',
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+                openWorldHint: false,
+              },
             },
           ],
         },
@@ -440,6 +604,7 @@ export function handleMcpJsonRpc(body: unknown, origin: string): {status: number
 
   if (method === 'tools/call') {
     const toolName = String(req.params?.name || '');
+    const args = (req.params?.arguments || {}) as Record<string, unknown>;
     if (toolName === 'get_nexaday_overview') {
       return {
         status: 200,
@@ -447,7 +612,7 @@ export function handleMcpJsonRpc(body: unknown, origin: string): {status: number
           jsonrpc: '2.0',
           id,
           result: {
-            content: [{type: 'text', text: INDEX_MARKDOWN}],
+            content: [{type: 'text', text: applyOriginToMarkdown(INDEX_MARKDOWN, origin)}],
           },
         },
       };
@@ -459,7 +624,7 @@ export function handleMcpJsonRpc(body: unknown, origin: string): {status: number
           jsonrpc: '2.0',
           id,
           result: {
-            content: [{type: 'text', text: PAGE_MARKDOWN_CONTENT['/pricing.md']}],
+            content: [{type: 'text', text: getPageMarkdown('/pricing.md', origin) || ''}],
           },
         },
       };
@@ -472,6 +637,31 @@ export function handleMcpJsonRpc(body: unknown, origin: string): {status: number
           id,
           result: {
             content: [{type: 'text', text: JSON.stringify(buildAgentSkillsIndex(origin), null, 2)}],
+          },
+        },
+      };
+    }
+    if (toolName === 'get_nexaday_page_markdown') {
+      const requestedPath = String(args.path || '/index.md').trim();
+      const mdPath = resolveMarkdownTwinPath(requestedPath);
+      const md = getPageMarkdown(mdPath, origin);
+      if (!md) {
+        return {
+          status: 200,
+          payload: {
+            jsonrpc: '2.0',
+            id,
+            error: {code: -32602, message: `Unknown Markdown page path: ${requestedPath}`},
+          },
+        };
+      }
+      return {
+        status: 200,
+        payload: {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [{type: 'text', text: md}],
           },
         },
       };
@@ -558,7 +748,7 @@ export function buildApiCatalogDocument(origin = 'https://nexaday.app') {
 }
 
 export function buildOpenApiDocument(origin = 'https://nexaday.app') {
-  const baseUrl = origin.replace(/\/+$/, '');
+  const baseUrl = (origin || 'https://nexaday.app').replace(/\/+$/, '');
   return {
     openapi: '3.1.0',
     info: {
@@ -567,29 +757,364 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
       summary:
         'Public discovery, pricing, workspace productivity, AI planning, template management, and Paystack USD/GHS billing API for NexaDay by NexaFlow Technologies.',
       description:
-        'REST API backing NexaDay — an offline-first daily work planner, task manager with local alarms, Idea Vault, time-blocking calendar, focus mode, habits, notes, and Paystack billing workspace.',
+        'REST API backing NexaDay — an offline-first daily work planner, task manager with local alarms, Idea Vault, time-blocking calendar, focus mode, habits, notes, and Paystack billing workspace. Every operation includes a unique operationId and explicit JSON Schema definitions for automated client and LLM function-calling integration.',
       contact: {
         name: 'NexaFlow Technologies Support',
+        email: 'support@nexaday.app',
         url: `${baseUrl}/contact`,
       },
     },
-    servers: [{url: baseUrl}],
+    servers: [{url: baseUrl, description: 'NexaDay Production API'}],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          description: 'Session bearer token obtained from /api/auth/login or /api/auth/register-trial.',
+        },
+      },
+      schemas: {
+        ErrorResponse: {
+          type: 'object',
+          description: 'Standard API error envelope.',
+          required: ['error'],
+          properties: {
+            error: {type: 'string', description: 'Machine-readable error code.'},
+            message: {type: 'string', description: 'Human-readable explanation of the error.'},
+          },
+        },
+        HealthResponse: {
+          type: 'object',
+          description: 'Service liveness and runtime metadata.',
+          required: ['ok', 'service', 'timestamp'],
+          properties: {
+            ok: {type: 'boolean', description: 'True when the API process is healthy.'},
+            service: {type: 'string', description: 'Service identifier (nexaday-api).'},
+            runtime: {type: 'string', description: 'Server runtime identifier.'},
+            timestamp: {type: 'string', format: 'date-time', description: 'Current UTC ISO timestamp.'},
+          },
+        },
+        PlanSummary: {
+          type: 'object',
+          description: 'Subscription tier details with USD base pricing and optional live GHS totals.',
+          required: ['code', 'name', 'usdMonthlyCents', 'usdAnnualCents'],
+          properties: {
+            code: {type: 'string', enum: ['trial', 'plus', 'pro'], description: 'Unique plan tier code.'},
+            name: {type: 'string', description: 'Display name of the plan.'},
+            usdMonthlyCents: {type: 'integer', description: 'Monthly price in USD cents.'},
+            usdAnnualCents: {type: 'integer', description: 'Annual price in USD cents.'},
+            monthlyGhs: {type: ['number', 'null'], description: 'Converted monthly payable GHS amount.'},
+            annualGhs: {type: ['number', 'null'], description: 'Converted annual payable GHS amount.'},
+          },
+        },
+        PublicPricingResponse: {
+          type: 'object',
+          description: 'Active plans and current USD-to-GHS exchange rate.',
+          required: ['baseCurrency', 'settlementCurrency', 'plans'],
+          properties: {
+            baseCurrency: {type: 'string', enum: ['USD'], description: 'Canonical pricing currency.'},
+            settlementCurrency: {type: 'string', enum: ['GHS'], description: 'Paystack checkout currency.'},
+            exchangeRate: {
+              type: ['object', 'null'],
+              description: 'Latest approved USD-to-GHS conversion rate metadata.',
+              properties: {
+                rate: {type: 'number', description: 'GHS per 1 USD exchange rate.'},
+                isAvailable: {type: 'boolean', description: 'Whether live GHS checkout is currently active.'},
+              },
+            },
+            plans: {
+              type: 'array',
+              description: 'Available subscription tiers.',
+              items: {$ref: '#/components/schemas/PlanSummary'},
+            },
+          },
+        },
+        PublicCmsResponse: {
+          type: 'object',
+          description: 'Published marketing copy blocks, blog guides, and starter templates.',
+          required: ['sections', 'posts', 'templates'],
+          properties: {
+            sections: {
+              type: 'array',
+              description: 'Published CMS copy blocks.',
+              items: {
+                type: 'object',
+                properties: {
+                  key: {type: 'string', description: 'CMS section identifier.'},
+                  title: {type: 'string', description: 'Section heading.'},
+                  body_html: {type: 'string', description: 'Sanitized HTML body.'},
+                },
+              },
+            },
+            posts: {
+              type: 'array',
+              description: 'Published productivity guides.',
+              items: {
+                type: 'object',
+                properties: {
+                  id: {type: 'string', description: 'Post identifier.'},
+                  slug: {type: 'string', description: 'URL slug.'},
+                  title: {type: 'string', description: 'Article title.'},
+                  excerpt: {type: 'string', description: 'Short article summary.'},
+                },
+              },
+            },
+            templates: {
+              type: 'array',
+              description: 'Published workspace workflow templates.',
+              items: {
+                type: 'object',
+                properties: {
+                  id: {type: 'string', description: 'Template identifier.'},
+                  title: {type: 'string', description: 'Template display title.'},
+                  category: {type: 'string', description: 'Workflow category.'},
+                  description: {type: 'string', description: 'Template overview.'},
+                  included_in_plan: {type: 'string', description: 'Minimum plan tier required.'},
+                },
+              },
+            },
+          },
+        },
+        TaskItem: {
+          type: 'object',
+          description: 'Workspace task with optional scheduling, priority, duration, and alarm time.',
+          required: ['id', 'title', 'status', 'priority'],
+          properties: {
+            id: {type: 'string', description: 'Unique task identifier.'},
+            title: {type: 'string', description: 'Task title.'},
+            description: {type: 'string', description: 'Optional task notes.'},
+            status: {type: 'string', enum: ['todo', 'in_progress', 'done'], description: 'Workflow status.'},
+            priority: {
+              type: 'string',
+              enum: ['critical', 'high', 'medium', 'low'],
+              description: 'Task urgency level.',
+            },
+            due_date: {type: ['string', 'null'], description: 'Target due date (YYYY-MM-DD).'},
+            scheduled_time: {
+              type: ['string', 'null'],
+              description: 'Optional scheduled perform time in HH:MM 24h format for local alarm triggers.',
+            },
+            estimated_minutes: {type: ['integer', 'null'], description: 'Estimated work duration in minutes.'},
+          },
+        },
+        CreateTaskRequest: {
+          type: 'object',
+          description: 'Payload for creating a new workspace task.',
+          required: ['title'],
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 240, description: 'Actionable task title.'},
+            description: {type: 'string', maxLength: 4000, description: 'Optional detailed notes.'},
+            priority: {
+              type: 'string',
+              enum: ['critical', 'high', 'medium', 'low'],
+              description: 'Priority classification (defaults to medium).',
+            },
+            dueDate: {type: 'string', description: 'Optional due date (YYYY-MM-DD).'},
+            scheduledTime: {type: 'string', description: 'Optional exact perform time (HH:MM) for alarm alerts.'},
+            estimatedMinutes: {type: ['integer', 'null'], minimum: 0, description: 'Estimated effort in minutes.'},
+            projectId: {type: ['string', 'null'], description: 'Optional parent project ID.'},
+          },
+        },
+        UpdateTaskRequest: {
+          type: 'object',
+          description: 'Partial update payload for an existing task.',
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 240, description: 'Updated task title.'},
+            status: {type: 'string', enum: ['todo', 'in_progress', 'done'], description: 'Updated workflow state.'},
+            priority: {type: 'string', enum: ['critical', 'high', 'medium', 'low'], description: 'Updated priority.'},
+            scheduledTime: {type: ['string', 'null'], description: 'Updated alarm/perform time (HH:MM) or null.'},
+            estimatedMinutes: {type: ['integer', 'null'], minimum: 0, description: 'Updated duration in minutes or null.'},
+          },
+        },
+        TaskListResponse: {
+          type: 'object',
+          description: 'List of non-deleted workspace tasks belonging to the signed-in user.',
+          required: ['tasks'],
+          properties: {
+            tasks: {type: 'array', items: {$ref: '#/components/schemas/TaskItem'}, description: 'Task array.'},
+          },
+        },
+        TaskMutationResponse: {
+          type: 'object',
+          description: 'Response returning the created or updated task record.',
+          required: ['task'],
+          properties: {
+            task: {$ref: '#/components/schemas/TaskItem'},
+          },
+        },
+        IdeaItem: {
+          type: 'object',
+          description: 'Captured or elaborated Idea Vault item.',
+          required: ['id', 'title', 'category', 'stage'],
+          properties: {
+            id: {type: 'string', description: 'Unique idea identifier.'},
+            title: {type: 'string', description: 'Idea headline.'},
+            category: {type: 'string', description: 'Idea domain category.'},
+            stage: {type: 'string', description: 'Maturity stage (captured, exploring, validated, archived).'},
+            raw_notes: {type: 'string', description: 'Original captured thought or voice transcript.'},
+          },
+        },
+        CreateIdeaRequest: {
+          type: 'object',
+          description: 'Payload to capture a new spontaneous idea in Idea Vault.',
+          required: ['title'],
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 240, description: 'Idea title.'},
+            rawNotes: {type: 'string', maxLength: 8000, description: 'Spontaneous text or dictated notes.'},
+            category: {type: 'string', description: 'Category label (e.g. Product, Business, Study).'},
+            stage: {type: 'string', description: 'Initial maturity stage (defaults to captured).'},
+          },
+        },
+        IdeaListResponse: {
+          type: 'object',
+          description: 'Collection of Idea Vault entries.',
+          required: ['ideas'],
+          properties: {
+            ideas: {type: 'array', items: {$ref: '#/components/schemas/IdeaItem'}, description: 'Idea records.'},
+          },
+        },
+        CalendarBlockItem: {
+          type: 'object',
+          description: 'Scheduled time block on the hourly calendar.',
+          required: ['id', 'title', 'block_date', 'start_time', 'end_time'],
+          properties: {
+            id: {type: 'string', description: 'Unique calendar block ID.'},
+            title: {type: 'string', description: 'Event or block title.'},
+            block_date: {type: 'string', description: 'Date (YYYY-MM-DD).'},
+            start_time: {type: 'string', description: 'Start time in HH:MM format.'},
+            end_time: {type: 'string', description: 'End time in HH:MM format.'},
+            location: {type: ['string', 'null'], description: 'Optional physical or virtual event location.'},
+          },
+        },
+        CreateCalendarBlockRequest: {
+          type: 'object',
+          description: 'Payload to schedule a calendar time block.',
+          required: ['title', 'blockDate', 'startTime', 'endTime'],
+          additionalProperties: false,
+          properties: {
+            title: {type: 'string', minLength: 1, maxLength: 200, description: 'Block title.'},
+            blockDate: {type: 'string', description: 'Date in YYYY-MM-DD format.'},
+            startTime: {type: 'string', description: 'Start time in HH:MM format.'},
+            endTime: {type: 'string', description: 'End time in HH:MM format.'},
+            location: {type: 'string', maxLength: 240, description: 'Optional location string.'},
+          },
+        },
+        CalendarBlockListResponse: {
+          type: 'object',
+          description: 'Scheduled calendar time blocks.',
+          required: ['blocks'],
+          properties: {
+            blocks: {
+              type: 'array',
+              items: {$ref: '#/components/schemas/CalendarBlockItem'},
+              description: 'Array of time-blocked events.',
+            },
+          },
+        },
+        TemplateStateResponse: {
+          type: 'object',
+          description: 'Current active template, previous backup snapshot, and saved default template state.',
+          required: ['state'],
+          properties: {
+            state: {
+              type: 'object',
+              description: 'Workspace template configuration state.',
+              properties: {
+                activeTemplateId: {type: ['string', 'null'], description: 'Currently active template ID.'},
+                previousTemplateId: {type: ['string', 'null'], description: 'Previously active template ID.'},
+                defaultTemplateId: {type: ['string', 'null'], description: 'Saved preferred default template ID.'},
+              },
+            },
+          },
+        },
+        LocalInsightsRequest: {
+          type: 'object',
+          description: 'Optional workspace context date for deterministic offline productivity analysis.',
+          additionalProperties: false,
+          properties: {
+            date: {type: 'string', description: 'Target ISO date (YYYY-MM-DD) for daily prioritization.'},
+          },
+        },
+        LocalInsightsResponse: {
+          type: 'object',
+          description: 'Deterministic Mode A analysis produced without external AI credit usage.',
+          required: ['topPriorities', 'recommendations'],
+          properties: {
+            topPriorities: {
+              type: 'array',
+              items: {type: 'string'},
+              description: 'Top 3 suggested tasks or priorities.',
+            },
+            schedulingConflicts: {
+              type: 'array',
+              items: {type: 'string'},
+              description: 'Detected calendar block overlaps.',
+            },
+            recommendations: {
+              type: 'array',
+              items: {type: 'string'},
+              description: 'Actionable deterministic productivity suggestions.',
+            },
+          },
+        },
+        AiGenerateRequest: {
+          type: 'object',
+          description: 'Request payload for privacy-guarded Gemini planning or Idea Vault elaboration.',
+          required: ['operationType'],
+          additionalProperties: false,
+          properties: {
+            operationType: {
+              type: 'string',
+              enum: ['daily_plan', 'idea_development', 'weekly_review', 'project_breakdown'],
+              description: 'Type of structured AI planning operation to execute.',
+            },
+            ideaId: {type: 'string', description: 'Target Idea ID when operationType is idea_development.'},
+            promptContext: {
+              type: 'string',
+              maxLength: 4000,
+              description: 'Non-sensitive context or focus objectives for planning.',
+            },
+          },
+        },
+        AiGenerateResponse: {
+          type: 'object',
+          description: 'Structured JSON blueprint returned by NexaDay controlled AI planning.',
+          required: ['ok', 'result'],
+          properties: {
+            ok: {type: 'boolean', description: 'True if operation succeeded.'},
+            creditsRemaining: {type: 'integer', description: 'Remaining monthly AI credits.'},
+            result: {type: 'object', description: 'Structured JSON output containing blueprint steps and questions.'},
+          },
+        },
+      },
+    },
     paths: {
       '/api/health': {
         get: {
           summary: 'API Health Check',
+          description: 'Verify service availability, active backend runtime, and server UTC timestamp.',
           operationId: 'getHealth',
-          responses: {'200': {description: 'Service operational status and timestamp'}},
+          responses: {
+            '200': {
+              description: 'Service operational status and timestamp.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/HealthResponse'}}},
+            },
+          },
         },
       },
       '/api/public/pricing': {
         get: {
           summary: 'Public Plans & Live USD/GHS Exchange Rate',
+          description:
+            'Retrieve active subscription tiers (Trial, Plus, Pro) in USD alongside the latest approved USD-to-GHS exchange rate and Paystack payable amounts.',
           operationId: 'getPublicPricing',
           responses: {
             '200': {
-              description:
-                'Active USD plans (Trial, Plus, Pro), live approved USD/GHS exchange rate, and calculated GHS amounts',
+              description: 'Active USD plans, exchange rate status, and calculated GHS amounts.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/PublicPricingResponse'}}},
             },
           },
         },
@@ -597,65 +1122,283 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
       '/api/public/cms': {
         get: {
           summary: 'Published Templates, Blog Guides & Public Copy',
+          description:
+            'Fetch published workspace templates, productivity guides, and public landing page copy managed by NexaDay.',
           operationId: 'getPublicCms',
           responses: {
-            '200': {description: 'Published workspace templates, productivity guides, and CMS blocks'},
+            '200': {
+              description: 'Published workspace templates, blog guides, and CMS blocks.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/PublicCmsResponse'}}},
+            },
           },
         },
       },
       '/api/productivity/tasks': {
         get: {
           summary: 'List Workspace Tasks (Authenticated)',
+          description: 'Fetch active tasks for the authenticated user including AM/PM alarm times and priorities.',
           operationId: 'listTasks',
+          security: [{bearerAuth: []}],
           responses: {
-            '200': {description: 'User tasks with AM/PM schedule times, priorities, and subtasks'},
-            '401': {description: 'Authentication required'},
+            '200': {
+              description: 'Authenticated user task list.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/TaskListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
           },
         },
         post: {
           summary: 'Create Workspace Task (Authenticated)',
+          description: 'Create a new task with optional priority, due date, AM/PM alarm time, and duration.',
           operationId: 'createTask',
-          responses: {'201': {description: 'Created task record'}},
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Task fields to create.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateTaskRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created task record.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/TaskMutationResponse'}}},
+            },
+            '400': {
+              description: 'Validation failed.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+      },
+      '/api/productivity/tasks/{id}': {
+        patch: {
+          summary: 'Update Workspace Task (Authenticated)',
+          description: 'Update status, priority, alarm perform time, or duration on a user task.',
+          operationId: 'updateTask',
+          security: [{bearerAuth: []}],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              description: 'Unique ID of the task to update.',
+              schema: {type: 'string', description: 'Task ID.'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            description: 'Partial task fields to update.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/UpdateTaskRequest'}}},
+          },
+          responses: {
+            '200': {
+              description: 'Updated task record.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/TaskMutationResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        delete: {
+          summary: 'Delete Workspace Task (Authenticated)',
+          description: 'Soft-delete a user task by ID.',
+          operationId: 'deleteTask',
+          security: [{bearerAuth: []}],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              description: 'Unique ID of the task to delete.',
+              schema: {type: 'string', description: 'Task ID.'},
+            },
+          ],
+          responses: {
+            '200': {
+              description: 'Deletion confirmation.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['ok'],
+                    properties: {ok: {type: 'boolean', description: 'True when deleted.'}},
+                  },
+                },
+              },
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
         },
       },
       '/api/productivity/ideas': {
         get: {
           summary: 'List Idea Vault Records (Authenticated)',
+          description: 'List captured spontaneous ideas and AI-elaborated blueprints for the signed-in user.',
           operationId: 'listIdeas',
-          responses: {'200': {description: 'Captured and elaborated Idea Vault items'}},
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Captured and elaborated Idea Vault items.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/IdeaListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        post: {
+          summary: 'Capture New Idea in Idea Vault (Authenticated)',
+          description: 'Save a spontaneous text or voice-dictated idea into Idea Vault.',
+          operationId: 'createIdea',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Idea capture payload.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateIdeaRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created Idea Vault record.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['idea'],
+                    properties: {idea: {$ref: '#/components/schemas/IdeaItem'}},
+                  },
+                },
+              },
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
         },
       },
       '/api/productivity/calendar': {
         get: {
           summary: 'List Calendar Time Blocks (Authenticated)',
+          description: 'List scheduled AM/PM time blocks and optional event locations.',
           operationId: 'listCalendarBlocks',
-          responses: {'200': {description: 'Scheduled AM/PM calendar events and locations'}},
+          security: [{bearerAuth: []}],
+          responses: {
+            '200': {
+              description: 'Scheduled AM/PM calendar events and locations.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/CalendarBlockListResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
+        },
+        post: {
+          summary: 'Create Calendar Time Block (Authenticated)',
+          description: 'Create a scheduled hourly calendar block with start/end time and optional location.',
+          operationId: 'createCalendarBlock',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'Calendar block schedule details.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/CreateCalendarBlockRequest'}}},
+          },
+          responses: {
+            '201': {
+              description: 'Created calendar block.',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['block'],
+                    properties: {block: {$ref: '#/components/schemas/CalendarBlockItem'}},
+                  },
+                },
+              },
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
+          },
         },
       },
       '/api/productivity/templates/state': {
         get: {
           summary: 'Get User Default & Active Template State (Authenticated)',
+          description:
+            'Inspect the currently active template, previous template snapshot, and saved default template for one-click restore.',
           operationId: 'getTemplateState',
+          security: [{bearerAuth: []}],
           responses: {
-            '200': {description: 'Current active template, previous snapshot, and saved default template'},
+            '200': {
+              description: 'Current active template, previous snapshot, and saved default template.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/TemplateStateResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
           },
         },
       },
       '/api/ai/local-insights': {
         post: {
           summary: 'Run Offline Deterministic Rule-Based Insights (0 Credits, Authenticated)',
+          description:
+            'Analyze tasks, overdue items, and calendar overlaps locally without consuming monthly AI credits.',
           operationId: 'runLocalInsights',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: false,
+            description: 'Optional date filter for deterministic insights.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/LocalInsightsRequest'}}},
+          },
           responses: {
-            '200': {description: 'Top 3 priorities, scheduling conflicts, and actionable recommendations'},
+            '200': {
+              description: 'Top 3 priorities, scheduling conflicts, and actionable recommendations.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/LocalInsightsResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
           },
         },
       },
       '/api/ai/generate': {
         post: {
           summary: 'Run Privacy-Guarded Gemini Planning or Idea Elaboration (Authenticated)',
+          description:
+            'Execute controlled Gemini planning or Idea Vault blueprint elaboration while excluding private journals.',
           operationId: 'generateAiPlan',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            description: 'AI planning or Idea Vault elaboration request.',
+            content: {'application/json': {schema: {$ref: '#/components/schemas/AiGenerateRequest'}}},
+          },
           responses: {
-            '200': {description: 'Structured JSON blueprint, action steps, and validation questions'},
+            '200': {
+              description: 'Structured JSON blueprint, action steps, and validation questions.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/AiGenerateResponse'}}},
+            },
+            '401': {
+              description: 'Authentication required.',
+              content: {'application/json': {schema: {$ref: '#/components/schemas/ErrorResponse'}}},
+            },
           },
         },
       },
@@ -663,7 +1406,12 @@ export function buildOpenApiDocument(origin = 'https://nexaday.app') {
   };
 }
 
-export const INDEX_MARKDOWN = `# NexaDay (Nexa) — Plan Your Day, Capture Your Ideas, Make Things Happen
+export const INDEX_MARKDOWN = wrapMarkdownFrontmatter({
+  title: 'NexaDay (Nexa) — Plan Your Day, Capture Your Ideas, Make Things Happen',
+  description:
+    'NexaDay (Nexa) by NexaFlow Technologies is an offline-first daily work planner, smart task manager with AM/PM alarms, 3-second Idea Vault, hourly time-blocking calendar, Focus Lock Pomodoro timer, and habit tracker.',
+  canonical: 'https://nexaday.app/',
+  body: `# NexaDay (Nexa) — Plan Your Day, Capture Your Ideas, Make Things Happen
 
 > **NexaDay** (also referred to as **Nexa**) by **NexaFlow Technologies** is an all-in-one daily work planner, smart task manager with exact AM/PM perform times and local device alarms, 3-second Idea Vault with real-time voice harmonics and AI elaboration, hourly time-blocking calendar, Focus Lock Pomodoro timer, habit streak tracker, customizable workspace templates, and offline-first Progressive Web App (PWA) for Web, Android, and iOS.
 
@@ -693,12 +1441,24 @@ export const INDEX_MARKDOWN = `# NexaDay (Nexa) — Plan Your Day, Capture Your 
 - OpenAPI Service Description: \`/openapi.json\`
 - XML Sitemap: \`/sitemap.xml\`
 - LLM Guides: \`/llms.txt\` and \`/llms-full.txt\`
-`;
+`,
+});
 
 export const PAGE_MARKDOWN_CONTENT: Record<string, string> = {
   '/index.md': INDEX_MARKDOWN,
-  '/llms.md': INDEX_MARKDOWN,
-  '/features.md': `# NexaDay Features — Daily Work Planner, Smart Task Alarms, Calendar, Focus Lock & Idea Vault
+  '/llms.md': wrapMarkdownFrontmatter({
+    title: 'NexaDay (Nexa) — LLM & Agent Cold-Discovery Guide',
+    description:
+      'Cold-discovery Markdown overview of NexaDay (Nexa) capabilities, USD/GHS plans, MCP server endpoints, Agent Skills index, and OpenAPI schema.',
+    canonical: 'https://nexaday.app/llms.md',
+    body: INDEX_MARKDOWN.replace(/^---[\s\S]*?---\n\n/, ''),
+  }),
+  '/features.md': wrapMarkdownFrontmatter({
+    title: 'NexaDay Features — Daily Work Planner, Smart Task Alarms, Calendar, Focus Lock & Idea Vault',
+    description:
+      'Explore every productivity capability inside NexaDay: Top 3 priorities, AM/PM task alarms, 3-second Idea Vault with voice harmonics, time-blocking calendar, Focus Lock, templates, and AES-GCM encrypted backups.',
+    canonical: 'https://nexaday.app/features',
+    body: `# NexaDay Features — Daily Work Planner, Smart Task Alarms, Calendar, Focus Lock & Idea Vault
 
 ## Everything Connected in One Fast Workspace
 - **Top 3 Daily Priorities & Win Target**: Start every morning knowing exactly what matters most.
@@ -709,7 +1469,13 @@ export const PAGE_MARKDOWN_CONTENT: Record<string, string> = {
 - **Templates & Default Restore**: Choose starter templates, designate a preferred Default Template, and revert back to your default setup anytime without losing manual tasks.
 - **Offline PWA + Encrypted Backups**: IndexedDB offline caching, subtle offline sync status indicator, and client-side AES-GCM JSON, CSV, and \`.ics\` exports.
 `,
-  '/pricing.md': `# NexaDay Pricing — 7-Day Free Trial, Plus ($5/mo) & Pro ($10/mo)
+  }),
+  '/pricing.md': wrapMarkdownFrontmatter({
+    title: 'NexaDay Pricing — 7-Day Free Trial, Plus ($5/mo) & Pro ($10/mo)',
+    description:
+      'Compare NexaDay 7-day no-card free trial, Plus ($5/mo), and Pro ($10/mo) plans with live USD-to-GHS Paystack Mobile Money and card conversion.',
+    canonical: 'https://nexaday.app/pricing',
+    body: `# NexaDay Pricing — 7-Day Free Trial, Plus ($5/mo) & Pro ($10/mo)
 
 ## Plans
 1. **7-Day Free Trial** — **USD 0** for 168 hours
@@ -727,7 +1493,13 @@ export const PAGE_MARKDOWN_CONTENT: Record<string, string> = {
 - For Ghana checkouts via Paystack (MTN Mobile Money, Telecel Cash, ATMoney, Visa, Mastercard), the backend locks the exact live GHS total for 15 minutes before payment.
 - Promotional coupons can be applied right on the checkout screen.
 `,
-  '/blog.md': `# NexaDay Blog — Daily Work Frameworks & Productivity Guides
+  }),
+  '/blog.md': wrapMarkdownFrontmatter({
+    title: 'NexaDay Blog — Daily Work Frameworks & Productivity Guides',
+    description:
+      'Practical frameworks for organizing daily work, capturing ideas in 3 seconds, protecting deep work with Focus Lock, and building weekday habit streaks.',
+    canonical: 'https://nexaday.app/blog',
+    body: `# NexaDay Blog — Daily Work Frameworks & Productivity Guides
 
 ## Featured Guides
 - **How to Organize Your Daily Work in One Workspace**: Combine Top 3 priorities, hourly time blocking, and local task alarms so nothing slips through the cracks.
@@ -735,7 +1507,13 @@ export const PAGE_MARKDOWN_CONTENT: Record<string, string> = {
 - **Deep Work Without Phone Distractions**: Using Focus Mode Pomodoro sessions and full-screen Focus Lock to protect attention on Android, iPhone, and desktop.
 - **Building Weekday Habit Streaks That Stick**: Pairing daily habits with project milestones and weekly reviews.
 `,
-  '/about.md': `# About NexaDay (Nexa) & NexaFlow Technologies
+  }),
+  '/about.md': wrapMarkdownFrontmatter({
+    title: 'About NexaDay (Nexa) & NexaFlow Technologies',
+    description:
+      'Learn about NexaFlow Technologies in Accra, Ghana and why we built NexaDay (Nexa) as a fast, offline-first all-in-one productivity workspace.',
+    canonical: 'https://nexaday.app/about',
+    body: `# About NexaDay (Nexa) & NexaFlow Technologies
 
 ## Our Mission
 NexaFlow Technologies built **NexaDay (Nexa)** in Accra, Ghana to replace fragmented to-do lists, slow calendars, scattered notes, and forgotten voice memos with one cohesive, offline-first daily work platform for users across Africa and worldwide.
@@ -750,7 +1528,13 @@ NexaFlow Technologies built **NexaDay (Nexa)** in Accra, Ghana to replace fragme
 - Location: **Independence Avenue, Ridge, Accra, Greater Accra, Ghana**
 - Support Email: **support@nexaday.app** · Sales: **hello@nexaday.app** · Tel: **+233 30 290 4410**
 `,
-  '/contact.md': `# Contact NexaDay & NexaFlow Technologies
+  }),
+  '/contact.md': wrapMarkdownFrontmatter({
+    title: 'Contact NexaDay & NexaFlow Technologies',
+    description:
+      'Reach NexaFlow Technologies support and sales in Accra, Ghana via support@nexaday.app, hello@nexaday.app, or +233 30 290 4410.',
+    canonical: 'https://nexaday.app/contact',
+    body: `# Contact NexaDay & NexaFlow Technologies
 
 ## Direct Support & Office Contact
 - **Customer Support Email**: support@nexaday.app
@@ -761,7 +1545,13 @@ NexaFlow Technologies built **NexaDay (Nexa)** in Accra, Ghana to replace fragme
 ## Inquiries
 Reach **NexaFlow Technologies** for personal subscription, coupon, and Paystack USD/GHS billing questions, university or startup team rollouts, and product feedback. Visit \`/contact\` or \`/support\` for self-serve help guides.
 `,
-  '/support.md': `# NexaDay Help & Support Center
+  }),
+  '/support.md': wrapMarkdownFrontmatter({
+    title: 'NexaDay Help & Support Center',
+    description:
+      'Guides for installing the NexaDay PWA on Android, iOS, and desktop, configuring AM/PM task alarms, working offline, restoring default templates, and exporting AES-GCM backups.',
+    canonical: 'https://nexaday.app/support',
+    body: `# NexaDay Help & Support Center
 
 ## Common Topics
 - **Installing NexaDay as an App (PWA)**: Install directly from Chrome/Edge on Android or Desktop, or via Safari Share → *Add to Home Screen* on iOS.
@@ -770,33 +1560,59 @@ Reach **NexaFlow Technologies** for personal subscription, coupon, and Paystack 
 - **Templates & Default Restore**: Save any workflow template as your default and revert back to it anytime without losing manual tasks.
 - **Encrypted Backups**: Export and restore passphrase-protected AES-GCM JSON files from Workspace Settings.
 `,
-  '/auth.md': `# Sign In or Start Your 7-Day Free Trial | NexaDay
+  }),
+  '/auth.md': wrapMarkdownFrontmatter({
+    title: 'Sign In or Start Your 7-Day Free Trial | NexaDay',
+    description:
+      'Register in seconds with email or Google OAuth to unlock your 168-hour NexaDay free trial with zero card or Mobile Money details required upfront.',
+    canonical: 'https://nexaday.app/auth',
+    body: `# Sign In or Start Your 7-Day Free Trial | NexaDay
 
 - Register with email or Google OAuth in seconds.
 - Every new account automatically activates a **168-hour (7-day) free trial** with **no credit card or Mobile Money details required**.
 - Passwords require a minimum of 8 characters.
 `,
-  '/privacy.md': `# Privacy Policy | NexaDay by NexaFlow Technologies
+  }),
+  '/privacy.md': wrapMarkdownFrontmatter({
+    title: 'Privacy Policy | NexaDay by NexaFlow Technologies',
+    description:
+      'Official Privacy Policy for NexaDay covering data minimization, AI Privacy Guard for private journals, IndexedDB offline storage, and Paystack tokenization.',
+    canonical: 'https://nexaday.app/privacy',
+    body: `# Privacy Policy | NexaDay by NexaFlow Technologies
 
 - **Data Collection & Limitation**: NexaFlow Technologies stores only your account identifiers and the personal productivity records (tasks, ideas, calendar events, habits, goals, notes, and journals) you create in NexaDay. We never sell customer records or show behavioral ads.
 - **AI Privacy Guard**: Private daily journals, notes, and sensitive credentials are blocked from transmission to free-tier external AI endpoints.
 - **Offline Storage & Paystack Tokenization**: Work offline via local IndexedDB storage and export AES-GCM encrypted JSON, CSV, or \`.ics\` backups anytime. NexaDay never stores raw payment cards or Mobile Money PINs. Email support@nexaday.app for privacy inquiries.
 `,
-  '/terms.md': `# Terms of Service | NexaDay by NexaFlow Technologies
+  }),
+  '/terms.md': wrapMarkdownFrontmatter({
+    title: 'Terms of Service | NexaDay by NexaFlow Technologies',
+    description:
+      'Terms of Service governing NexaDay 7-day free trials, Plus and Pro subscriptions, customer data ownership, and acceptable use.',
+    canonical: 'https://nexaday.app/terms',
+    body: `# Terms of Service | NexaDay by NexaFlow Technologies
 
 - **Trial & Subscriptions**: New accounts receive a 7-day (168-hour) free trial with no upfront payment method and no automatic billing at expiration.
 - **Acceptable Use**: Users retain ownership of all workspace content created inside NexaDay and agree not to abuse API rate limits or payment webhooks.
 `,
-  '/cancellation-policy.md': `# Cancellation & Refund Policy | NexaDay by NexaFlow Technologies
+  }),
+  '/cancellation-policy.md': wrapMarkdownFrontmatter({
+    title: 'Cancellation & Refund Policy | NexaDay by NexaFlow Technologies',
+    description:
+      'Transparent cancellation and refund policy with zero trial auto-charges, flexible subscription cancellation, and continued data export access.',
+    canonical: 'https://nexaday.app/cancellation-policy',
+    body: `# Cancellation & Refund Policy | NexaDay by NexaFlow Technologies
 
 - **No Trial Traps**: Trials never auto-charge when 168 hours end.
 - **Flexible Cancellation**: Paid Plus and Pro subscriptions remain accessible through the end of their active billing period and can be canceled without hidden fees.
 - **Data Retention**: Even if a subscription lapses, workspace exports remain accessible so your work is never held hostage.
 `,
+  }),
 };
 
-export function getPageMarkdown(path: string): string | null {
-  return PAGE_MARKDOWN_CONTENT[path.toLowerCase()] ?? null;
+export function getPageMarkdown(path: string, origin = 'https://nexaday.app'): string | null {
+  const md = PAGE_MARKDOWN_CONTENT[path.toLowerCase()];
+  return md ? applyOriginToMarkdown(md, origin) : null;
 }
 
 export function prefersMarkdown(acceptHeader?: string | null): boolean {
@@ -1239,7 +2055,11 @@ export function isValidSpaRoute(pathname: string): boolean {
 export function buildNotFoundMarkdown(pathname: string, origin = 'https://nexaday.app'): string {
   const baseUrl = (origin || 'https://nexaday.app').replace(/\/+$/, '');
   const safePath = pathname || '/';
-  return `# 404 Not Found
+  return wrapMarkdownFrontmatter({
+    title: '404 Not Found | NexaDay',
+    description: `The requested path ${safePath} does not exist on NexaDay. Browse documentation, sitemap, and discovery endpoints.`,
+    canonical: `${baseUrl}${safePath.startsWith('/') ? safePath : `/${safePath}`}`,
+    body: `# 404 Not Found
 
 The requested path \`${safePath}\` does not exist on NexaDay (${baseUrl}). Verify the URL or consult our documentation and discovery manifests below.
 
@@ -1252,7 +2072,8 @@ The requested path \`${safePath}\` does not exist on NexaDay (${baseUrl}). Verif
 - **AI Catalog & ARD Manifest**: [${baseUrl}/.well-known/ai-catalog.json](${baseUrl}/.well-known/ai-catalog.json) · [${baseUrl}/.well-known/ard.json](${baseUrl}/.well-known/ard.json)
 - **Agent Skills Index**: [${baseUrl}/.well-known/agent-skills/index.json](${baseUrl}/.well-known/agent-skills/index.json)
 - **Public Pages**: [Home](${baseUrl}/) · [Features](${baseUrl}/features) · [Pricing](${baseUrl}/pricing) · [About](${baseUrl}/about) · [Support](${baseUrl}/support) · [Contact](${baseUrl}/contact)
-`;
+`,
+  });
 }
 
 export function buildNotFoundHtml(

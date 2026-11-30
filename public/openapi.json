@@ -4,25 +4,764 @@
     "title": "NexaDay (Nexa) Platform API",
     "version": "2.0.0",
     "summary": "Public discovery, pricing, workspace productivity, AI planning, template management, and Paystack USD/GHS billing API for NexaDay by NexaFlow Technologies.",
-    "description": "REST API backing NexaDay — an offline-first daily work planner, task manager with local alarms, Idea Vault, time-blocking calendar, focus mode, habits, notes, and Paystack billing workspace.",
+    "description": "REST API backing NexaDay — an offline-first daily work planner, task manager with local alarms, Idea Vault, time-blocking calendar, focus mode, habits, notes, and Paystack billing workspace. Every operation includes a unique operationId and explicit JSON Schema definitions for automated client and LLM function-calling integration.",
     "contact": {
       "name": "NexaFlow Technologies Support",
+      "email": "support@nexaday.app",
       "url": "https://nexaday.app/contact"
     }
   },
   "servers": [
     {
-      "url": "https://nexaday.app"
+      "url": "https://nexaday.app",
+      "description": "NexaDay Production API"
     }
   ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Session bearer token obtained from /api/auth/login or /api/auth/register-trial."
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "description": "Standard API error envelope.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Machine-readable error code."
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable explanation of the error."
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "description": "Service liveness and runtime metadata.",
+        "required": [
+          "ok",
+          "service",
+          "timestamp"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "True when the API process is healthy."
+          },
+          "service": {
+            "type": "string",
+            "description": "Service identifier (nexaday-api)."
+          },
+          "runtime": {
+            "type": "string",
+            "description": "Server runtime identifier."
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Current UTC ISO timestamp."
+          }
+        }
+      },
+      "PlanSummary": {
+        "type": "object",
+        "description": "Subscription tier details with USD base pricing and optional live GHS totals.",
+        "required": [
+          "code",
+          "name",
+          "usdMonthlyCents",
+          "usdAnnualCents"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "trial",
+              "plus",
+              "pro"
+            ],
+            "description": "Unique plan tier code."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name of the plan."
+          },
+          "usdMonthlyCents": {
+            "type": "integer",
+            "description": "Monthly price in USD cents."
+          },
+          "usdAnnualCents": {
+            "type": "integer",
+            "description": "Annual price in USD cents."
+          },
+          "monthlyGhs": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Converted monthly payable GHS amount."
+          },
+          "annualGhs": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Converted annual payable GHS amount."
+          }
+        }
+      },
+      "PublicPricingResponse": {
+        "type": "object",
+        "description": "Active plans and current USD-to-GHS exchange rate.",
+        "required": [
+          "baseCurrency",
+          "settlementCurrency",
+          "plans"
+        ],
+        "properties": {
+          "baseCurrency": {
+            "type": "string",
+            "enum": [
+              "USD"
+            ],
+            "description": "Canonical pricing currency."
+          },
+          "settlementCurrency": {
+            "type": "string",
+            "enum": [
+              "GHS"
+            ],
+            "description": "Paystack checkout currency."
+          },
+          "exchangeRate": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Latest approved USD-to-GHS conversion rate metadata.",
+            "properties": {
+              "rate": {
+                "type": "number",
+                "description": "GHS per 1 USD exchange rate."
+              },
+              "isAvailable": {
+                "type": "boolean",
+                "description": "Whether live GHS checkout is currently active."
+              }
+            }
+          },
+          "plans": {
+            "type": "array",
+            "description": "Available subscription tiers.",
+            "items": {
+              "$ref": "#/components/schemas/PlanSummary"
+            }
+          }
+        }
+      },
+      "PublicCmsResponse": {
+        "type": "object",
+        "description": "Published marketing copy blocks, blog guides, and starter templates.",
+        "required": [
+          "sections",
+          "posts",
+          "templates"
+        ],
+        "properties": {
+          "sections": {
+            "type": "array",
+            "description": "Published CMS copy blocks.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "CMS section identifier."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Section heading."
+                },
+                "body_html": {
+                  "type": "string",
+                  "description": "Sanitized HTML body."
+                }
+              }
+            }
+          },
+          "posts": {
+            "type": "array",
+            "description": "Published productivity guides.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Post identifier."
+                },
+                "slug": {
+                  "type": "string",
+                  "description": "URL slug."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Article title."
+                },
+                "excerpt": {
+                  "type": "string",
+                  "description": "Short article summary."
+                }
+              }
+            }
+          },
+          "templates": {
+            "type": "array",
+            "description": "Published workspace workflow templates.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Template identifier."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Template display title."
+                },
+                "category": {
+                  "type": "string",
+                  "description": "Workflow category."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Template overview."
+                },
+                "included_in_plan": {
+                  "type": "string",
+                  "description": "Minimum plan tier required."
+                }
+              }
+            }
+          }
+        }
+      },
+      "TaskItem": {
+        "type": "object",
+        "description": "Workspace task with optional scheduling, priority, duration, and alarm time.",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "priority"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique task identifier."
+          },
+          "title": {
+            "type": "string",
+            "description": "Task title."
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional task notes."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "in_progress",
+              "done"
+            ],
+            "description": "Workflow status."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "Task urgency level."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Target due date (YYYY-MM-DD)."
+          },
+          "scheduled_time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional scheduled perform time in HH:MM 24h format for local alarm triggers."
+          },
+          "estimated_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Estimated work duration in minutes."
+          }
+        }
+      },
+      "CreateTaskRequest": {
+        "type": "object",
+        "description": "Payload for creating a new workspace task.",
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "description": "Actionable task title."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Optional detailed notes."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "Priority classification (defaults to medium)."
+          },
+          "dueDate": {
+            "type": "string",
+            "description": "Optional due date (YYYY-MM-DD)."
+          },
+          "scheduledTime": {
+            "type": "string",
+            "description": "Optional exact perform time (HH:MM) for alarm alerts."
+          },
+          "estimatedMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Estimated effort in minutes."
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional parent project ID."
+          }
+        }
+      },
+      "UpdateTaskRequest": {
+        "type": "object",
+        "description": "Partial update payload for an existing task.",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "description": "Updated task title."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "in_progress",
+              "done"
+            ],
+            "description": "Updated workflow state."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "Updated priority."
+          },
+          "scheduledTime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Updated alarm/perform time (HH:MM) or null."
+          },
+          "estimatedMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Updated duration in minutes or null."
+          }
+        }
+      },
+      "TaskListResponse": {
+        "type": "object",
+        "description": "List of non-deleted workspace tasks belonging to the signed-in user.",
+        "required": [
+          "tasks"
+        ],
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskItem"
+            },
+            "description": "Task array."
+          }
+        }
+      },
+      "TaskMutationResponse": {
+        "type": "object",
+        "description": "Response returning the created or updated task record.",
+        "required": [
+          "task"
+        ],
+        "properties": {
+          "task": {
+            "$ref": "#/components/schemas/TaskItem"
+          }
+        }
+      },
+      "IdeaItem": {
+        "type": "object",
+        "description": "Captured or elaborated Idea Vault item.",
+        "required": [
+          "id",
+          "title",
+          "category",
+          "stage"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique idea identifier."
+          },
+          "title": {
+            "type": "string",
+            "description": "Idea headline."
+          },
+          "category": {
+            "type": "string",
+            "description": "Idea domain category."
+          },
+          "stage": {
+            "type": "string",
+            "description": "Maturity stage (captured, exploring, validated, archived)."
+          },
+          "raw_notes": {
+            "type": "string",
+            "description": "Original captured thought or voice transcript."
+          }
+        }
+      },
+      "CreateIdeaRequest": {
+        "type": "object",
+        "description": "Payload to capture a new spontaneous idea in Idea Vault.",
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "description": "Idea title."
+          },
+          "rawNotes": {
+            "type": "string",
+            "maxLength": 8000,
+            "description": "Spontaneous text or dictated notes."
+          },
+          "category": {
+            "type": "string",
+            "description": "Category label (e.g. Product, Business, Study)."
+          },
+          "stage": {
+            "type": "string",
+            "description": "Initial maturity stage (defaults to captured)."
+          }
+        }
+      },
+      "IdeaListResponse": {
+        "type": "object",
+        "description": "Collection of Idea Vault entries.",
+        "required": [
+          "ideas"
+        ],
+        "properties": {
+          "ideas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdeaItem"
+            },
+            "description": "Idea records."
+          }
+        }
+      },
+      "CalendarBlockItem": {
+        "type": "object",
+        "description": "Scheduled time block on the hourly calendar.",
+        "required": [
+          "id",
+          "title",
+          "block_date",
+          "start_time",
+          "end_time"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique calendar block ID."
+          },
+          "title": {
+            "type": "string",
+            "description": "Event or block title."
+          },
+          "block_date": {
+            "type": "string",
+            "description": "Date (YYYY-MM-DD)."
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Start time in HH:MM format."
+          },
+          "end_time": {
+            "type": "string",
+            "description": "End time in HH:MM format."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional physical or virtual event location."
+          }
+        }
+      },
+      "CreateCalendarBlockRequest": {
+        "type": "object",
+        "description": "Payload to schedule a calendar time block.",
+        "required": [
+          "title",
+          "blockDate",
+          "startTime",
+          "endTime"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Block title."
+          },
+          "blockDate": {
+            "type": "string",
+            "description": "Date in YYYY-MM-DD format."
+          },
+          "startTime": {
+            "type": "string",
+            "description": "Start time in HH:MM format."
+          },
+          "endTime": {
+            "type": "string",
+            "description": "End time in HH:MM format."
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 240,
+            "description": "Optional location string."
+          }
+        }
+      },
+      "CalendarBlockListResponse": {
+        "type": "object",
+        "description": "Scheduled calendar time blocks.",
+        "required": [
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarBlockItem"
+            },
+            "description": "Array of time-blocked events."
+          }
+        }
+      },
+      "TemplateStateResponse": {
+        "type": "object",
+        "description": "Current active template, previous backup snapshot, and saved default template state.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "object",
+            "description": "Workspace template configuration state.",
+            "properties": {
+              "activeTemplateId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Currently active template ID."
+              },
+              "previousTemplateId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Previously active template ID."
+              },
+              "defaultTemplateId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Saved preferred default template ID."
+              }
+            }
+          }
+        }
+      },
+      "LocalInsightsRequest": {
+        "type": "object",
+        "description": "Optional workspace context date for deterministic offline productivity analysis.",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Target ISO date (YYYY-MM-DD) for daily prioritization."
+          }
+        }
+      },
+      "LocalInsightsResponse": {
+        "type": "object",
+        "description": "Deterministic Mode A analysis produced without external AI credit usage.",
+        "required": [
+          "topPriorities",
+          "recommendations"
+        ],
+        "properties": {
+          "topPriorities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Top 3 suggested tasks or priorities."
+          },
+          "schedulingConflicts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Detected calendar block overlaps."
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actionable deterministic productivity suggestions."
+          }
+        }
+      },
+      "AiGenerateRequest": {
+        "type": "object",
+        "description": "Request payload for privacy-guarded Gemini planning or Idea Vault elaboration.",
+        "required": [
+          "operationType"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "operationType": {
+            "type": "string",
+            "enum": [
+              "daily_plan",
+              "idea_development",
+              "weekly_review",
+              "project_breakdown"
+            ],
+            "description": "Type of structured AI planning operation to execute."
+          },
+          "ideaId": {
+            "type": "string",
+            "description": "Target Idea ID when operationType is idea_development."
+          },
+          "promptContext": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "Non-sensitive context or focus objectives for planning."
+          }
+        }
+      },
+      "AiGenerateResponse": {
+        "type": "object",
+        "description": "Structured JSON blueprint returned by NexaDay controlled AI planning.",
+        "required": [
+          "ok",
+          "result"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "True if operation succeeded."
+          },
+          "creditsRemaining": {
+            "type": "integer",
+            "description": "Remaining monthly AI credits."
+          },
+          "result": {
+            "type": "object",
+            "description": "Structured JSON output containing blueprint steps and questions."
+          }
+        }
+      }
+    }
+  },
   "paths": {
     "/api/health": {
       "get": {
         "summary": "API Health Check",
+        "description": "Verify service availability, active backend runtime, and server UTC timestamp.",
         "operationId": "getHealth",
         "responses": {
           "200": {
-            "description": "Service operational status and timestamp"
+            "description": "Service operational status and timestamp.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -30,10 +769,18 @@
     "/api/public/pricing": {
       "get": {
         "summary": "Public Plans & Live USD/GHS Exchange Rate",
+        "description": "Retrieve active subscription tiers (Trial, Plus, Pro) in USD alongside the latest approved USD-to-GHS exchange rate and Paystack payable amounts.",
         "operationId": "getPublicPricing",
         "responses": {
           "200": {
-            "description": "Active USD plans (Trial, Plus, Pro), live approved USD/GHS exchange rate, and calculated GHS amounts"
+            "description": "Active USD plans, exchange rate status, and calculated GHS amounts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPricingResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -41,10 +788,18 @@
     "/api/public/cms": {
       "get": {
         "summary": "Published Templates, Blog Guides & Public Copy",
+        "description": "Fetch published workspace templates, productivity guides, and public landing page copy managed by NexaDay.",
         "operationId": "getPublicCms",
         "responses": {
           "200": {
-            "description": "Published workspace templates, productivity guides, and CMS blocks"
+            "description": "Published workspace templates, blog guides, and CMS blocks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicCmsResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -52,22 +807,196 @@
     "/api/productivity/tasks": {
       "get": {
         "summary": "List Workspace Tasks (Authenticated)",
+        "description": "Fetch active tasks for the authenticated user including AM/PM alarm times and priorities.",
         "operationId": "listTasks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "User tasks with AM/PM schedule times, priorities, and subtasks"
+            "description": "Authenticated user task list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskListResponse"
+                }
+              }
+            }
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
       "post": {
         "summary": "Create Workspace Task (Authenticated)",
+        "description": "Create a new task with optional priority, due date, AM/PM alarm time, and duration.",
         "operationId": "createTask",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Task fields to create.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaskRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
-            "description": "Created task record"
+            "description": "Created task record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskMutationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/productivity/tasks/{id}": {
+      "patch": {
+        "summary": "Update Workspace Task (Authenticated)",
+        "description": "Update status, priority, alarm perform time, or duration on a user task.",
+        "operationId": "updateTask",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Unique ID of the task to update.",
+            "schema": {
+              "type": "string",
+              "description": "Task ID."
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Partial task fields to update.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated task record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskMutationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Workspace Task (Authenticated)",
+        "description": "Soft-delete a user task by ID.",
+        "operationId": "deleteTask",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Unique ID of the task to delete.",
+            "schema": {
+              "type": "string",
+              "description": "Task ID."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deletion confirmation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "description": "True when deleted."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -75,10 +1004,84 @@
     "/api/productivity/ideas": {
       "get": {
         "summary": "List Idea Vault Records (Authenticated)",
+        "description": "List captured spontaneous ideas and AI-elaborated blueprints for the signed-in user.",
         "operationId": "listIdeas",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Captured and elaborated Idea Vault items"
+            "description": "Captured and elaborated Idea Vault items.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Capture New Idea in Idea Vault (Authenticated)",
+        "description": "Save a spontaneous text or voice-dictated idea into Idea Vault.",
+        "operationId": "createIdea",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Idea capture payload.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateIdeaRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created Idea Vault record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "idea"
+                  ],
+                  "properties": {
+                    "idea": {
+                      "$ref": "#/components/schemas/IdeaItem"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -86,10 +1089,84 @@
     "/api/productivity/calendar": {
       "get": {
         "summary": "List Calendar Time Blocks (Authenticated)",
+        "description": "List scheduled AM/PM time blocks and optional event locations.",
         "operationId": "listCalendarBlocks",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Scheduled AM/PM calendar events and locations"
+            "description": "Scheduled AM/PM calendar events and locations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarBlockListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create Calendar Time Block (Authenticated)",
+        "description": "Create a scheduled hourly calendar block with start/end time and optional location.",
+        "operationId": "createCalendarBlock",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Calendar block schedule details.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCalendarBlockRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created calendar block.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "block"
+                  ],
+                  "properties": {
+                    "block": {
+                      "$ref": "#/components/schemas/CalendarBlockItem"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -97,10 +1174,33 @@
     "/api/productivity/templates/state": {
       "get": {
         "summary": "Get User Default & Active Template State (Authenticated)",
+        "description": "Inspect the currently active template, previous template snapshot, and saved default template for one-click restore.",
         "operationId": "getTemplateState",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current active template, previous snapshot, and saved default template"
+            "description": "Current active template, previous snapshot, and saved default template.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateStateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -108,10 +1208,44 @@
     "/api/ai/local-insights": {
       "post": {
         "summary": "Run Offline Deterministic Rule-Based Insights (0 Credits, Authenticated)",
+        "description": "Analyze tasks, overdue items, and calendar overlaps locally without consuming monthly AI credits.",
         "operationId": "runLocalInsights",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Optional date filter for deterministic insights.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalInsightsRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Top 3 priorities, scheduling conflicts, and actionable recommendations"
+            "description": "Top 3 priorities, scheduling conflicts, and actionable recommendations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalInsightsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -119,10 +1253,44 @@
     "/api/ai/generate": {
       "post": {
         "summary": "Run Privacy-Guarded Gemini Planning or Idea Elaboration (Authenticated)",
+        "description": "Execute controlled Gemini planning or Idea Vault blueprint elaboration while excluding private journals.",
         "operationId": "generateAiPlan",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "AI planning or Idea Vault elaboration request.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiGenerateRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Structured JSON blueprint, action steps, and validation questions"
+            "description": "Structured JSON blueprint, action steps, and validation questions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiGenerateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }

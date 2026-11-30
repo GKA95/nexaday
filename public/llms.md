@@ -1,3 +1,10 @@
+---
+title: "NexaDay (Nexa) — LLM & Agent Cold-Discovery Guide"
+description: "Cold-discovery Markdown overview of NexaDay (Nexa) capabilities, USD/GHS plans, MCP server endpoints, Agent Skills index, and OpenAPI schema."
+canonical: "https://nexaday.app/llms.md"
+last-updated: "2026-11-30"
+---
+
 # NexaDay (Nexa) — Plan Your Day, Capture Your Ideas, Make Things Happen
 
 > **NexaDay** (also referred to as **Nexa**) by **NexaFlow Technologies** is an all-in-one daily work planner, smart task manager with exact AM/PM perform times and local device alarms, 3-second Idea Vault with real-time voice harmonics and AI elaboration, hourly time-blocking calendar, Focus Lock Pomodoro timer, habit streak tracker, customizable workspace templates, and offline-first Progressive Web App (PWA) for Web, Android, and iOS.

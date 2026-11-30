@@ -1,3 +1,10 @@
+---
+title: "Contact NexaDay & NexaFlow Technologies"
+description: "Reach NexaFlow Technologies support and sales in Accra, Ghana via support@nexaday.app, hello@nexaday.app, or +233 30 290 4410."
+canonical: "https://nexaday.app/contact"
+last-updated: "2026-11-30"
+---
+
 # Contact NexaDay & NexaFlow Technologies
 
 ## Direct Support & Office Contact

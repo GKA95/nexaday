@@ -1,3 +1,10 @@
+---
+title: "NexaDay Features — Daily Work Planner, Smart Task Alarms, Calendar, Focus Lock & Idea Vault"
+description: "Explore every productivity capability inside NexaDay: Top 3 priorities, AM/PM task alarms, 3-second Idea Vault with voice harmonics, time-blocking calendar, Focus Lock, templates, and AES-GCM encrypted backups."
+canonical: "https://nexaday.app/features"
+last-updated: "2026-11-30"
+---
+
 # NexaDay Features — Daily Work Planner, Smart Task Alarms, Calendar, Focus Lock & Idea Vault
 
 ## Everything Connected in One Fast Workspace

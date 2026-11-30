@@ -1,3 +1,10 @@
+---
+title: "3-Second Idea Vault, Voice Harmonics & AI Blueprint Elaboration"
+description: "Capture spontaneous ideas in under 3 seconds by text or voice with live harmonic spectrum visualization, score feasibility and impact across 13 categories, elaborate ideas into structured blueprints via Gemini AI, and convert any idea into a Project, Task, Goal, or Calendar block in one click."
+canonical: "https://nexaday.app/.well-known/agent-skills/idea-vault-and-voice-capture/SKILL.md"
+last-updated: "2026-11-30"
+---
+
 # 3-Second Idea Vault, Voice Harmonics & AI Blueprint Elaboration
 
 ## Overview

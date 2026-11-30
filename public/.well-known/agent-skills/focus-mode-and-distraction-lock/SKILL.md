@@ -1,3 +1,10 @@
+---
+title: "Pomodoro Focus Mode & Full-Screen Distraction Lock"
+description: "Run timestamp-persistent Pomodoro focus and break timers with an optional full-screen Focus Lock overlay on mobile and desktop that prevents workspace navigation and distractions until the scheduled focus session completes."
+canonical: "https://nexaday.app/.well-known/agent-skills/focus-mode-and-distraction-lock/SKILL.md"
+last-updated: "2026-11-30"
+---
+
 # Pomodoro Focus Mode & Full-Screen Distraction Lock
 
 ## Overview

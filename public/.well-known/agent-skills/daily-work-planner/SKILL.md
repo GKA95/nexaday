@@ -1,3 +1,10 @@
+---
+title: "Daily Work Planner & Hourly Time-Blocking Calendar"
+description: "Organize daily work with Top 3 daily priorities, custom estimated time controls, exact AM/PM calendar scheduling, automatic overlap conflict detection, event locations, and standard .ics calendar export."
+canonical: "https://nexaday.app/.well-known/agent-skills/daily-work-planner/SKILL.md"
+last-updated: "2026-11-30"
+---
+
 # Daily Work Planner & Hourly Time-Blocking Calendar
 
 ## Overview

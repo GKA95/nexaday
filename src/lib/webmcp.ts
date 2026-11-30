@@ -4,6 +4,8 @@ export interface WebMcpToolDefinition {
   inputSchema: Record<string, unknown>;
   annotations?: {
     readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
   };
   execute: (input: Record<string, unknown>) => Promise<unknown> | unknown;
 }
@@ -48,6 +50,7 @@ export function buildNexaDayWebMcpTools(
       name: 'navigate_nexaday',
       description:
         'Navigate the browser inside NexaDay to a public page or productivity workspace module.',
+      annotations: {readOnlyHint: true, destructiveHint: false, idempotentHint: true},
       inputSchema: {
         type: 'object',
         properties: {
@@ -77,7 +80,7 @@ export function buildNexaDayWebMcpTools(
         type: 'object',
         properties: {},
       },
-      annotations: {readOnlyHint: true},
+      annotations: {readOnlyHint: true, destructiveHint: false, idempotentHint: true},
       execute: async () => {
         try {
           const res = await fetch('/api/public/pricing', {
@@ -107,7 +110,7 @@ export function buildNexaDayWebMcpTools(
         type: 'object',
         properties: {},
       },
-      annotations: {readOnlyHint: true},
+      annotations: {readOnlyHint: true, destructiveHint: false, idempotentHint: true},
       execute: async () => ({
         product: 'NexaDay (Nexa)',
         company: 'NexaFlow Technologies',
@@ -135,7 +138,7 @@ export function buildNexaDayWebMcpTools(
         },
         required: ['query'],
       },
-      annotations: {readOnlyHint: true},
+      annotations: {readOnlyHint: true, destructiveHint: false, idempotentHint: true},
       execute: async (input) => {
         const query = String(input?.query || '').trim();
         if (!query) {
@@ -160,6 +163,7 @@ export function buildNexaDayWebMcpTools(
       name: 'quick_capture_idea',
       description:
         'Capture a new spontaneous idea into NexaDay Idea Vault (syncs to account if signed in, or saves an offline draft).',
+      annotations: {readOnlyHint: false, destructiveHint: false, idempotentHint: false},
       inputSchema: {
         type: 'object',
         properties: {

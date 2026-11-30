@@ -260,7 +260,8 @@ export default {
             'Access-Control-Allow-Origin': '*',
           },
         }),
-        pathname
+        pathname,
+        url.origin
       );
     }
 
@@ -275,7 +276,8 @@ export default {
               'Access-Control-Allow-Origin': '*',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
@@ -293,7 +295,8 @@ export default {
               'Access-Control-Allow-Origin': '*',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
@@ -307,13 +310,14 @@ export default {
               'Access-Control-Allow-Origin': '*',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
       const skillMatch = pathname.match(/^\/\.well-known\/agent-skills\/([^/]+)\/SKILL\.md$/);
       if (skillMatch) {
-        const md = getAgentSkillMarkdown(skillMatch[1]);
+        const md = getAgentSkillMarkdown(skillMatch[1], url.origin);
         if (!md) {
           return jsonResponse({error: 'SKILL_NOT_FOUND'}, 404);
         }
@@ -326,7 +330,8 @@ export default {
               'Access-Control-Allow-Origin': '*',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
@@ -341,7 +346,8 @@ export default {
               'Access-Control-Allow-Origin': '*',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
@@ -355,11 +361,12 @@ export default {
               'Access-Control-Allow-Origin': '*',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
-      const directMd = getPageMarkdown(pathname);
+      const directMd = getPageMarkdown(pathname, url.origin);
       if (directMd) {
         return withSecurityHeaders(
           new Response(directMd, {
@@ -370,7 +377,8 @@ export default {
               'Access-Control-Allow-Origin': '*',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
@@ -378,7 +386,7 @@ export default {
       const twinMdPath = PUBLIC_MARKDOWN_TWINS[normalizedPage];
       if (twinMdPath || PUBLIC_PAGE_HTML[normalizedPage]) {
         if (prefersMarkdown(request.headers.get('accept'))) {
-          const twinContent = getPageMarkdown(twinMdPath || '/index.md');
+          const twinContent = getPageMarkdown(twinMdPath || '/index.md', url.origin);
           if (twinContent) {
             return withSecurityHeaders(
               new Response(twinContent, {
@@ -389,7 +397,8 @@ export default {
                   'Access-Control-Allow-Origin': '*',
                 },
               }),
-              pathname
+              pathname,
+              url.origin
             );
           }
         }
@@ -407,7 +416,8 @@ export default {
                 Vary: 'Accept',
               },
             }),
-            pathname
+            pathname,
+            url.origin
           );
         }
       }
@@ -428,7 +438,8 @@ export default {
               Vary: 'Accept',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
@@ -437,7 +448,7 @@ export default {
       if (/\.[a-z0-9]+$/i.test(lastSeg) && !pathname.toLowerCase().endsWith('.md')) {
         const assetRes = await env.ASSETS.fetch(request);
         if (assetRes.status !== 404) {
-          return withSecurityHeaders(assetRes, pathname);
+          return withSecurityHeaders(assetRes, pathname, url.origin);
         }
       }
 
@@ -451,7 +462,8 @@ export default {
               'Access-Control-Allow-Origin': '*',
             },
           }),
-          pathname
+          pathname,
+          url.origin
         );
       }
 
@@ -466,7 +478,8 @@ export default {
             Vary: 'Accept',
           },
         }),
-        pathname
+        pathname,
+        url.origin
       );
     }
 

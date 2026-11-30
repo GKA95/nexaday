@@ -1,3 +1,10 @@
+---
+title: "NexaDay Pricing — 7-Day Free Trial, Plus ($5/mo) & Pro ($10/mo)"
+description: "Compare NexaDay 7-day no-card free trial, Plus ($5/mo), and Pro ($10/mo) plans with live USD-to-GHS Paystack Mobile Money and card conversion."
+canonical: "https://nexaday.app/pricing"
+last-updated: "2026-11-30"
+---
+
 # NexaDay Pricing — 7-Day Free Trial, Plus ($5/mo) & Pro ($10/mo)
 
 ## Plans

@@ -1,3 +1,10 @@
+---
+title: "Controlled AI Planning & Live USD/GHS Paystack Billing"
+description: "Access privacy-guarded Gemini planning and deterministic offline rule-based insights, 168-hour no-card free trials, coupon validation, and live USD-to-GHS exchange-rate locked Paystack Mobile Money and card checkout."
+canonical: "https://nexaday.app/.well-known/agent-skills/ai-planning-and-billing-api/SKILL.md"
+last-updated: "2026-11-30"
+---
+
 # Controlled AI Planning & Live USD/GHS Paystack Billing
 
 ## Overview

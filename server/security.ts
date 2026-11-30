@@ -394,12 +394,26 @@ export function verifySameOriginMutation(req: Request): boolean {
 }
 
 export function securityHeadersMiddleware(req: Request, res: Response, next: NextFunction) {
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const rawProto = (
+    (Array.isArray(protoHeader) ? protoHeader[0] : protoHeader) ||
+    req.protocol ||
+    'https'
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const hostHeader = req.headers['x-forwarded-host'] || req.get('host') || '';
+  const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader).split(',')[0].trim();
+  const proto = rawProto === 'http' || rawProto === 'https' ? rawProto : 'https';
+  const origin = host ? `${proto}://${host}` : '';
+
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Permissions-Policy',
     'camera=(), geolocation=(), payment=(), microphone=(self)'
   );
-  res.setHeader('Link', buildRfc8288LinkHeader(req.path));
+  res.setHeader('Link', buildRfc8288LinkHeader(req.path, origin));
   next();
 }

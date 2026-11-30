@@ -73,7 +73,7 @@ discoveryRouter.get('/.well-known/agent-skills/index.json', (req, res) => {
 });
 
 discoveryRouter.get('/.well-known/agent-skills/:skill/SKILL.md', (req, res) => {
-  const md = getAgentSkillMarkdown(req.params.skill);
+  const md = getAgentSkillMarkdown(req.params.skill, resolveOriginFromReq(req));
   if (!md) {
     return res.status(404).json({error: 'SKILL_NOT_FOUND'});
   }
@@ -104,8 +104,8 @@ discoveryRouter.get('/openapi.json', (req, res) => {
 // Per-page Markdown twins + static root /llms.md cold-discovery twin
 const allMdRoutes = Array.from(new Set([...Object.values(PUBLIC_MARKDOWN_TWINS), '/llms.md']));
 for (const mdPath of allMdRoutes) {
-  discoveryRouter.get(mdPath, (_req, res) => {
-    const content = getPageMarkdown(mdPath);
+  discoveryRouter.get(mdPath, (req, res) => {
+    const content = getPageMarkdown(mdPath, resolveOriginFromReq(req));
     if (!content) return res.status(404).send('# Not Found\n');
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=300');
@@ -119,7 +119,7 @@ for (const [pagePath, mdPath] of Object.entries(PUBLIC_MARKDOWN_TWINS)) {
   discoveryRouter.get(pagePath, (req, res, next) => {
     res.setHeader('Vary', 'Accept');
     if (prefersMarkdown(String(req.headers.accept || ''))) {
-      const content = getPageMarkdown(mdPath);
+      const content = getPageMarkdown(mdPath, resolveOriginFromReq(req));
       if (content) {
         res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
         res.setHeader('Access-Control-Allow-Origin', '*');
@@ -141,7 +141,7 @@ export function createPublicHtmlSsrMiddleware(
     res.setHeader('Vary', 'Accept');
     if (prefersMarkdown(String(req.headers.accept || ''))) {
       const mdPath = PUBLIC_MARKDOWN_TWINS[normalizedPath] || '/index.md';
-      const mdContent = getPageMarkdown(mdPath);
+      const mdContent = getPageMarkdown(mdPath, resolveOriginFromReq(req));
       if (mdContent) {
         res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
         res.setHeader('Access-Control-Allow-Origin', '*');

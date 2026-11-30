@@ -1,3 +1,10 @@
+---
+title: "Cancellation & Refund Policy | NexaDay by NexaFlow Technologies"
+description: "Transparent cancellation and refund policy with zero trial auto-charges, flexible subscription cancellation, and continued data export access."
+canonical: "https://nexaday.app/cancellation-policy"
+last-updated: "2026-11-30"
+---
+
 # Cancellation & Refund Policy | NexaDay by NexaFlow Technologies
 
 - **No Trial Traps**: Trials never auto-charge when 168 hours end.

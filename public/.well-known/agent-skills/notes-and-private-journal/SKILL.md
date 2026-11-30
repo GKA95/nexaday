@@ -1,3 +1,10 @@
+---
+title: "Rich-Text Notes, Private Daily Journal & Global Workspace Search"
+description: "Write sanitized rich-text notes, maintain private morning and evening reflection journals excluded from external unpaid AI tiers, and search instantly across tasks, ideas, projects, goals, habits, notes, and calendar blocks."
+canonical: "https://nexaday.app/.well-known/agent-skills/notes-and-private-journal/SKILL.md"
+last-updated: "2026-11-30"
+---
+
 # Rich-Text Notes, Private Daily Journal & Global Workspace Search
 
 ## Overview

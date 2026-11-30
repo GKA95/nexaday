@@ -1,3 +1,10 @@
+---
+title: "Smart Task Manager & Local Device Alarms"
+description: "Create and track tasks in List, Kanban, or Calendar views with priority levels (Critical, High, Medium, Low), subtasks, recurring rules, exact AM/PM scheduled perform times, and local browser/PWA notification alarms."
+canonical: "https://nexaday.app/.well-known/agent-skills/smart-task-management/SKILL.md"
+last-updated: "2026-11-30"
+---
+
 # Smart Task Manager & Local Device Alarms
 
 ## Overview

@@ -1,3 +1,10 @@
+---
+title: "About NexaDay (Nexa) & NexaFlow Technologies"
+description: "Learn about NexaFlow Technologies in Accra, Ghana and why we built NexaDay (Nexa) as a fast, offline-first all-in-one productivity workspace."
+canonical: "https://nexaday.app/about"
+last-updated: "2026-11-30"
+---
+
 # About NexaDay (Nexa) & NexaFlow Technologies
 
 ## Our Mission

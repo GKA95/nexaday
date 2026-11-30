@@ -10,56 +10,56 @@
       "type": "skill-md",
       "description": "Organize daily work with Top 3 daily priorities, custom estimated time controls, exact AM/PM calendar scheduling, automatic overlap conflict detection, event locations, and standard .ics calendar export.",
       "url": "/.well-known/agent-skills/daily-work-planner/SKILL.md",
-      "digest": "sha256-50848d97d0eea4e38673c861703bc01896d86f43a8243095c0f9074a65902972"
+      "digest": "sha256-f3f73cc449f74f48bf190b4641033d4d0eaa96d1313359ec43da4ad95849b820"
     },
     {
       "name": "smart-task-management",
       "type": "skill-md",
       "description": "Create and track tasks in List, Kanban, or Calendar views with priority levels (Critical, High, Medium, Low), subtasks, recurring rules, exact AM/PM scheduled perform times, and local browser/PWA notification alarms.",
       "url": "/.well-known/agent-skills/smart-task-management/SKILL.md",
-      "digest": "sha256-31ee344abd1a892985465bac8291b73ff9f969ebbe79fc8397e2113e56189a45"
+      "digest": "sha256-abc373246a28dd39ff3cbcfad70101674a02e7200e95cc405af11108402aac24"
     },
     {
       "name": "idea-vault-and-voice-capture",
       "type": "skill-md",
       "description": "Capture spontaneous ideas in under 3 seconds by text or voice with live harmonic spectrum visualization, score feasibility and impact across 13 categories, elaborate ideas into structured blueprints via Gemini AI, and convert any idea into a Project, Task, Goal, or Calendar block in one click.",
       "url": "/.well-known/agent-skills/idea-vault-and-voice-capture/SKILL.md",
-      "digest": "sha256-388e39235dc24fa83a8b1306f8a87dd4da3ffc2e9194f5fdbb4eae9cee848be8"
+      "digest": "sha256-33e06f45a77bc72d6b35a587fe228c91170b34d7b182e2e0b8e34c0a6d945c60"
     },
     {
       "name": "focus-mode-and-distraction-lock",
       "type": "skill-md",
       "description": "Run timestamp-persistent Pomodoro focus and break timers with an optional full-screen Focus Lock overlay on mobile and desktop that prevents workspace navigation and distractions until the scheduled focus session completes.",
       "url": "/.well-known/agent-skills/focus-mode-and-distraction-lock/SKILL.md",
-      "digest": "sha256-6b9c3b004803f5b78dbbecaad9ed341a07651fc75385d3f3b8929d2cd9977024"
+      "digest": "sha256-68c8da55ed3f945b9854171bc234a1f59ee63efcb3f740aa4d77c4cd70b58b75"
     },
     {
       "name": "projects-goals-and-habits",
       "type": "skill-md",
       "description": "Track milestone-driven projects with real completion percentages, multi-timeframe goals, weekday habit streaks, and customizable workflow templates including one-click setting of a default template and reverting back to it.",
       "url": "/.well-known/agent-skills/projects-goals-and-habits/SKILL.md",
-      "digest": "sha256-2bedbff1e13e7779d58df2c228095bc6cd2fe2596c5150a35db38e1de5dbcda7"
+      "digest": "sha256-be54ae0121941d115d17ad05efb6ade00ecfc71d7ceda33d1c9f0ec86c10f826"
     },
     {
       "name": "notes-and-private-journal",
       "type": "skill-md",
       "description": "Write sanitized rich-text notes, maintain private morning and evening reflection journals excluded from external unpaid AI tiers, and search instantly across tasks, ideas, projects, goals, habits, notes, and calendar blocks.",
       "url": "/.well-known/agent-skills/notes-and-private-journal/SKILL.md",
-      "digest": "sha256-cf3900f2e156ccb7d1c09996d307c722b85a2cb90d8bde6b01106611831bfd98"
+      "digest": "sha256-10e10405c57aaf9a542f65ca19413316d360b0c0ba17fa8617d9fe9617780ec4"
     },
     {
       "name": "offline-pwa-and-encrypted-backups",
       "type": "skill-md",
       "description": "Install NexaDay on Android, iOS, or Desktop as an offline-capable Progressive Web App powered by IndexedDB caching, live offline sync status detection, and client-side AES-GCM encrypted JSON, CSV, and .ics backups.",
       "url": "/.well-known/agent-skills/offline-pwa-and-encrypted-backups/SKILL.md",
-      "digest": "sha256-ce0599534bf57a5f59c3ff68274af634d24dcde719f04f03c37deac80ca5fe0c"
+      "digest": "sha256-bbdd0afa00e36d57eb7a8a0cbe6d2fda5bb0f13965d48f8dc46d4fe98aa6c4a1"
     },
     {
       "name": "ai-planning-and-billing-api",
       "type": "skill-md",
       "description": "Access privacy-guarded Gemini planning and deterministic offline rule-based insights, 168-hour no-card free trials, coupon validation, and live USD-to-GHS exchange-rate locked Paystack Mobile Money and card checkout.",
       "url": "/.well-known/agent-skills/ai-planning-and-billing-api/SKILL.md",
-      "digest": "sha256-eb4318aede8b8425ec8d1dce8c98be1154ce040f6aec5fba9328e6062612156c"
+      "digest": "sha256-ca26eb78214bb8ec5c38a18582c830e84e87e584b5b70ba296447ce880499478"
     }
   ]
 }

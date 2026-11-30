@@ -1144,7 +1144,13 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
       expect(skillsRes.status).toBe(200);
       expect(skillsRes.headers.get('content-type')).toContain('application/json');
 
+      const parseFrontmatterMd = (md: string) => {
+        const match = md.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n+([\s\S]*)$/);
+        return match ? {frontmatter: match[1], body: match[2]} : null;
+      };
+
       const linkHeader = skillsRes.headers.get('link') || '';
+      expect(linkHeader).toContain('rel="canonical"');
       expect(linkHeader).toContain('</sitemap.xml>; rel="sitemap"');
       expect(linkHeader).toContain('</index.md>; rel="alternate"; type="text/markdown"');
       expect(linkHeader).toContain('</openapi.json>; rel="service-desc"');
@@ -1166,8 +1172,16 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
         const skillDocRes = await fetch(`${base}${skill.url}`);
         expect(skillDocRes.status).toBe(200);
         expect(skillDocRes.headers.get('content-type')).toContain('text/markdown');
+        expect(skillDocRes.headers.get('link') || '').toContain('rel="canonical"');
         const skillText = await skillDocRes.text();
         expect(skillText.length).toBeGreaterThan(40);
+        const parsedSkill = parseFrontmatterMd(skillText);
+        expect(Boolean(parsedSkill)).toBe(true);
+        expect(parsedSkill!.frontmatter).toContain('title:');
+        expect(parsedSkill!.frontmatter).toContain('description:');
+        expect(parsedSkill!.frontmatter).toContain('canonical:');
+        expect(parsedSkill!.frontmatter).toContain('last-updated:');
+        expect(parsedSkill!.body.trimStart().startsWith('# ')).toBe(true);
       }
 
       // 2. API Catalog (RFC 9727)
@@ -1179,15 +1193,40 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
       expect(catalogJson.linkset[0]).toHaveProperty('service-desc');
       expect(catalogJson.linkset[0]).toHaveProperty('service-doc');
 
-      // 3. OpenAPI Service Description
+      // 3. OpenAPI Service Description (unique operationIds, typed schemas, descriptions)
       const openapiRes = await fetch(`${base}/openapi.json`);
       expect(openapiRes.status).toBe(200);
       expect(openapiRes.headers.get('content-type')).toContain('application/openapi+json');
-      const openapiJson = (await openapiRes.json()) as {openapi: string; paths: Record<string, unknown>};
+      const openapiJson = (await openapiRes.json()) as {
+        openapi: string;
+        components?: {schemas?: Record<string, unknown>};
+        paths: Record<string, Record<string, Record<string, unknown>>>;
+      };
       expect(openapiJson.openapi).toBe('3.1.0');
       expect(openapiJson.paths).toHaveProperty('/api/health');
+      expect(Boolean(openapiJson.components?.schemas)).toBe(true);
+      const seenOpIds = new Set<string>();
+      for (const [pathKey, methodsObj] of Object.entries(openapiJson.paths)) {
+        for (const [httpMethod, op] of Object.entries(methodsObj)) {
+          const opId = String(op.operationId || '');
+          expect(opId.length).toBeGreaterThan(2);
+          expect(seenOpIds.has(opId)).toBe(false);
+          seenOpIds.add(opId);
+          expect(String(op.summary || '').length).toBeGreaterThan(3);
+          expect(String(op.description || '').length).toBeGreaterThan(10);
+          if (httpMethod === 'post' || httpMethod === 'patch') {
+            expect(Boolean(op.requestBody)).toBe(true);
+          }
+          if (pathKey.includes('{id}')) {
+            expect(Array.isArray(op.parameters) && op.parameters.length > 0).toBe(true);
+          }
+          const responses = op.responses as Record<string, {content?: Record<string, {schema?: unknown}>}>;
+          const okResp = responses['200'] || responses['201'];
+          expect(Boolean(okResp?.content?.['application/json']?.schema)).toBe(true);
+        }
+      }
 
-      // 4. Markdown twins for every public page (must start with a Markdown heading, never <!doctype html>)
+      // 4. Markdown twins for every public page (--- frontmatter + Markdown heading, never <!doctype html>)
       const {PUBLIC_MARKDOWN_TWINS} = await import('../shared/discovery.ts');
       const {resolveRouteSeo} = await import('../src/lib/seoConfig.ts');
       for (const [pageRoute, mdPath] of Object.entries(PUBLIC_MARKDOWN_TWINS)) {
@@ -1197,14 +1236,21 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
         const twinRes = await fetch(`${base}${mdPath}`);
         expect(twinRes.status).toBe(200);
         expect(twinRes.headers.get('content-type')).toContain('text/markdown');
+        expect(twinRes.headers.get('link') || '').toContain('rel="canonical"');
         const twinText = await twinRes.text();
-        expect(twinText.trimStart().startsWith('# ')).toBe(true);
+        const parsedTwin = parseFrontmatterMd(twinText);
+        expect(Boolean(parsedTwin)).toBe(true);
+        expect(parsedTwin!.frontmatter).toContain('title:');
+        expect(parsedTwin!.frontmatter).toContain('canonical:');
+        expect(parsedTwin!.frontmatter).toContain('last-updated:');
+        expect(parsedTwin!.body.trimStart().startsWith('# ')).toBe(true);
         expect(twinText.toLowerCase()).not.toContain('<!doctype html>');
 
         const headOnlyRes = await fetch(`${base}${pageRoute}`, {headers: {Accept: 'text/markdown'}});
         expect(headOnlyRes.status).toBe(200);
         expect(headOnlyRes.headers.get('content-type')).toContain('text/markdown');
         expect(headOnlyRes.headers.get('link')).toContain(`<${mdPath}>; rel="alternate"; type="text/markdown"`);
+        expect(headOnlyRes.headers.get('link')).toContain('rel="canonical"');
       }
 
       // 5. ARD (/.well-known/ard.json), AI Catalog (/.well-known/ai-catalog.json), & MCP Server Card
@@ -1260,12 +1306,36 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
       const mcpInitJson = (await mcpInitRes.json()) as {result: {serverInfo: {name: string}}};
       expect(mcpInitJson.result.serverInfo.name).toBe('nexaday-mcp');
 
-      // 6. Cloudflare Worker response helpers also include RFC 8288 Link header
+      const mcpToolsRes = await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({jsonrpc: '2.0', id: 2, method: 'tools/list'}),
+      });
+      expect(mcpToolsRes.status).toBe(200);
+      const mcpToolsJson = (await mcpToolsRes.json()) as {
+        result: {
+          tools: Array<{
+            name: string;
+            annotations?: {readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean};
+          }>;
+        };
+      };
+      expect(mcpToolsJson.result.tools.length).toBeGreaterThanOrEqual(4);
+      for (const tool of mcpToolsJson.result.tools) {
+        expect(typeof tool.annotations?.readOnlyHint).toBe('boolean');
+        expect(typeof tool.annotations?.destructiveHint).toBe('boolean');
+        expect(tool.annotations?.readOnlyHint).toBe(true);
+        expect(tool.annotations?.destructiveHint).toBe(false);
+      }
+
+      // 6. Cloudflare Worker response helpers also include RFC 8288 Link header & rel="canonical"
       const cfRes = cfJsonResponse({ok: true});
       expect(cfRes.headers.get('Link')).toContain('</sitemap.xml>; rel="sitemap"');
+      expect(cfRes.headers.get('Link')).toContain('rel="canonical"');
       expect(cfRes.headers.get('Link')).toContain('</.well-known/ard.json>; rel="ard"');
       expect(cfRes.headers.get('Link')).toContain('</.well-known/ai-catalog.json>; rel="ai-catalog"');
-      const wrappedRes = cfWithSecurityHeaders(new Response('ok'), '/features');
+      const wrappedRes = cfWithSecurityHeaders(new Response('ok'), '/features', base);
+      expect(wrappedRes.headers.get('Link')).toContain(`<${base}/features>; rel="canonical"`);
       expect(wrappedRes.headers.get('Link')).toContain('</features.md>; rel="alternate"; type="text/markdown"');
       expect(wrappedRes.headers.get('Link')).toContain('</openapi.json>; rel="service-desc"');
     } finally {
@@ -1309,19 +1379,26 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
       const addr = server.address() as import('node:net').AddressInfo;
       const base = `http://127.0.0.1:${addr.port}`;
 
-      // 1. Static root /llms.md cold-discovery markdown
+      // 1. Static root /llms.md cold-discovery markdown with YAML frontmatter
       const llmsMdRes = await fetch(`${base}/llms.md`);
       expect(llmsMdRes.status).toBe(200);
       expect(llmsMdRes.headers.get('content-type')).toContain('text/markdown');
       const llmsMdText = await llmsMdRes.text();
-      expect(llmsMdText.trimStart().startsWith('# ')).toBe(true);
+      expect(llmsMdText.startsWith('---\n')).toBe(true);
+      expect(llmsMdText).toMatch(/\ntitle: /);
+      expect(llmsMdText).toMatch(/\ncanonical: /);
+      expect(llmsMdText).toMatch(/\nlast-updated: /);
+      expect(llmsMdText.replace(/^---[\s\S]*?---\r?\n+/, '').startsWith('# ')).toBe(true);
 
       // 2. Content negotiation on homepage /: text/markdown vs text/html
       const mdHome = await fetch(`${base}/`, {headers: {Accept: 'text/markdown'}});
       expect(mdHome.status).toBe(200);
       expect(mdHome.headers.get('content-type')).toContain('text/markdown');
       expect(mdHome.headers.get('vary')).toContain('Accept');
-      expect((await mdHome.text()).trimStart().startsWith('# ')).toBe(true);
+      expect(mdHome.headers.get('link') || '').toContain(`<${base}/>; rel="canonical"`);
+      const mdHomeText = await mdHome.text();
+      expect(mdHomeText.startsWith('---\n')).toBe(true);
+      expect(mdHomeText.replace(/^---[\s\S]*?---\r?\n+/, '').startsWith('# ')).toBe(true);
 
       const htmlHome = await fetch(`${base}/`, {headers: {Accept: 'text/html'}});
       expect(htmlHome.status).toBe(200);
@@ -1387,7 +1464,8 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
       expect(notFoundMd.headers.get('content-type')).toContain('text/markdown');
       expect(notFoundMd.headers.get('vary')).toContain('Accept');
       const notFoundMdText = await notFoundMd.text();
-      expect(notFoundMdText.trimStart().startsWith('# 404')).toBe(true);
+      expect(notFoundMdText.startsWith('---\n')).toBe(true);
+      expect(notFoundMdText.replace(/^---[\s\S]*?---\r?\n+/, '').startsWith('# 404')).toBe(true);
       expect(notFoundMdText.length).toBeGreaterThanOrEqual(80);
       expect(notFoundMdText).toContain('/llms.txt');
       expect(notFoundMdText).toContain('/sitemap.xml');
@@ -1402,11 +1480,16 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
     }
   });
 
-  it('registers WebMCP tools via document.modelContext.registerTool() and falls back to navigator.modelContext', async () => {
+  it('registers WebMCP tools via document.modelContext.registerTool() with behavioral annotations and falls back to navigator.modelContext', async () => {
     const {registerNexaDayWebMcpTools} = await import('../src/lib/webmcp.ts');
 
-    const docTools: Array<{name: string; description: string}> = [];
-    const navTools: Array<{name: string; description: string}> = [];
+    type RegisteredWebMcpTool = {
+      name: string;
+      description: string;
+      annotations?: {readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean};
+    };
+    const docTools: RegisteredWebMcpTool[] = [];
+    const navTools: RegisteredWebMcpTool[] = [];
     const origDoc = (globalThis as any).document;
     const navObj = (globalThis as any).navigator as Record<string, unknown>;
     const hadNavModelContext = navObj && 'modelContext' in navObj;
@@ -1416,15 +1499,22 @@ describe('Agent Skills Discovery & RFC 8288 Link Headers', () => {
       // Primary: document.modelContext.registerTool()
       (globalThis as any).document = {
         modelContext: {
-          registerTool: (t: {name: string; description: string}) => docTools.push(t),
+          registerTool: (t: RegisteredWebMcpTool) => docTools.push(t),
         },
       };
       navObj.modelContext = {
-        registerTool: (t: {name: string; description: string}) => navTools.push(t),
+        registerTool: (t: RegisteredWebMcpTool) => navTools.push(t),
       };
       const cleanupDoc = registerNexaDayWebMcpTools(() => {});
       expect(docTools.length).toBeGreaterThanOrEqual(4);
       expect(docTools.some((t) => t.name === 'navigate_nexaday')).toBe(true);
+      for (const tool of docTools) {
+        expect(typeof tool.annotations?.readOnlyHint).toBe('boolean');
+        expect(typeof tool.annotations?.destructiveHint).toBe('boolean');
+      }
+      const captureTool = docTools.find((t) => t.name === 'quick_capture_idea');
+      expect(captureTool?.annotations?.readOnlyHint).toBe(false);
+      expect(captureTool?.annotations?.destructiveHint).toBe(false);
       expect(navTools).toHaveLength(0);
       cleanupDoc();
 

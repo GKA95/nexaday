@@ -467,7 +467,11 @@ export function jsonResponse(
   return new Response(JSON.stringify(data), {status, headers});
 }
 
-export function withSecurityHeaders(response: Response, pathname = '/'): Response {
+export function withSecurityHeaders(
+  response: Response,
+  pathname = '/',
+  origin = ''
+): Response {
   const next = new Response(response.body, response);
   next.headers.set('X-Content-Type-Options', 'nosniff');
   next.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -476,7 +480,7 @@ export function withSecurityHeaders(response: Response, pathname = '/'): Respons
     'camera=(), geolocation=(), payment=(), microphone=(self)'
   );
   if (!next.headers.has('Link')) {
-    next.headers.set('Link', buildRfc8288LinkHeader(pathname));
+    next.headers.set('Link', buildRfc8288LinkHeader(pathname, origin));
   }
   return next;
 }
