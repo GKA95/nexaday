@@ -42,6 +42,7 @@ import {
   createPaymentQuotation,
   initializePaystackOrder,
   processPaystackWebhook,
+  validateCouponForUser,
   verifyPaystackReference,
 } from './lib/billing.ts';
 import {ensureD1Seeded, trackAnalyticsEvent} from './lib/db.ts';
@@ -1265,6 +1266,42 @@ export default {
           orders: ordersRes.results,
           paystackConfigured: Boolean(env.PAYSTACK_SECRET_KEY),
         });
+      }
+
+      if (pathname === '/api/billing/validate-coupon' && method === 'POST') {
+        if (!checkRateLimit(request, pathname, 30, 60_000)) {
+          return jsonResponse({error: 'RATE_LIMITED', message: 'Too many requests.'}, 429);
+        }
+        const schema = z.object({
+          couponCode: z.string().trim().min(1).max(32),
+          planCode: z.enum(['plus', 'pro']).optional(),
+          billingInterval: z.enum(['monthly', 'annual']).optional(),
+        });
+        const body = await readJsonBody(request);
+        const parsed = schema.safeParse(body);
+        if (!parsed.success) {
+          return jsonResponse(
+            {error: 'INVALID_INPUT', message: 'Please enter a valid coupon code.'},
+            400
+          );
+        }
+        try {
+          const coupon = await validateCouponForUser(db, {
+            userId: ctx.user!.id,
+            couponCode: parsed.data.couponCode,
+            planCode: parsed.data.planCode,
+            billingInterval: parsed.data.billingInterval,
+          });
+          return jsonResponse({valid: true, coupon});
+        } catch (err) {
+          return jsonResponse(
+            {
+              error: 'INVALID_COUPON',
+              message: err instanceof Error ? err.message : 'Coupon code is invalid or inactive.',
+            },
+            400
+          );
+        }
       }
 
       if (pathname === '/api/billing/quote' && method === 'POST') {

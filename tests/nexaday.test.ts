@@ -3283,3 +3283,144 @@ describe('Multi-LLM AI Gateway, Fallback, Privacy, Credits & Admin Control Cente
     ).resolves.toBeUndefined();
   });
 });
+
+describe('Pre-Checkout Coupon Validation & 100% Free Coupon Activation', () => {
+  it('validates coupons before payment, enforces plan restrictions, activates 100% coupons without Paystack, and blocks quote reuse', async () => {
+    const {getDb} = await import('../server/db.ts');
+    const {
+      validateCouponForUser,
+      createPaymentQuotation,
+      initializePaystackOrder,
+    } = await import('../server/billing.ts');
+    const {resolveUserEntitlement} = await import('../server/entitlements.ts');
+    const {generateId} = await import('../server/security.ts');
+    type TestUserRow = import('../server/entitlements.ts').UserRow;
+
+    const db = getDb();
+    const userId = generateId('usr');
+    const nowIso = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO users (id, email, normalized_email, display_name, role, created_at, updated_at)
+      VALUES (?, ?, ?, 'Coupon Tester', 'customer', ?, ?)
+    `).run(userId, `cpn-${userId}@example.com`, `cpn-${userId}@example.com`, nowIso, nowIso);
+
+    db.prepare(`
+      INSERT INTO exchange_rates (id, base_currency, target_currency, rate, provider, fetched_at, is_override, status)
+      VALUES (?, 'USD', 'GHS', 15.0, 'test_seed', ?, 0, 'active')
+    `).run(generateId('fx'), nowIso);
+
+    const save25Id = generateId('cpn');
+    db.prepare(`
+      INSERT INTO coupons (
+        id, code, discount_type, discount_value, plan_restriction,
+        first_payment_only, max_redemptions, redemption_count, per_user_limit, is_active, created_at
+      ) VALUES (?, 'SAVE25_TEST', 'percent', 25, NULL, 0, 10, 0, 2, 1, ?)
+    `).run(save25Id, nowIso);
+
+    const proOnlyId = generateId('cpn');
+    db.prepare(`
+      INSERT INTO coupons (
+        id, code, discount_type, discount_value, plan_restriction,
+        first_payment_only, max_redemptions, redemption_count, per_user_limit, is_active, created_at
+      ) VALUES (?, 'PROONLY_TEST', 'percent', 40, 'pro', 0, 10, 0, 1, 1, ?)
+    `).run(proOnlyId, nowIso);
+
+    const free100Id = generateId('cpn');
+    db.prepare(`
+      INSERT INTO coupons (
+        id, code, discount_type, discount_value, plan_restriction,
+        first_payment_only, max_redemptions, redemption_count, per_user_limit, is_active, created_at
+      ) VALUES (?, 'FREE100_TEST', 'percent', 100, NULL, 0, 5, 0, 1, 1, ?)
+    `).run(free100Id, nowIso);
+
+    // 1. Pre-payment preview calculation
+    const preview = validateCouponForUser({
+      userId,
+      couponCode: 'save25_test',
+      planCode: 'pro',
+      billingInterval: 'monthly',
+    });
+    expect(preview.code).toBe('SAVE25_TEST');
+    expect(preview.usdBaseCents).toBe(1000);
+    expect(preview.usdDiscountCents).toBe(250);
+    expect(preview.finalUsdCents).toBe(750);
+
+    // 2. Plan restriction enforcement
+    expect(() =>
+      validateCouponForUser({
+        userId,
+        couponCode: 'PROONLY_TEST',
+        planCode: 'plus',
+        billingInterval: 'monthly',
+      })
+    ).toThrow(/restricted to the pro plan/i);
+
+    // 3. 100% coupon quotation + direct activation even with Paystack secret unset
+    const freeQuote = await createPaymentQuotation({
+      userId,
+      planCode: 'pro',
+      billingInterval: 'monthly',
+      couponCode: 'FREE100_TEST',
+    });
+    expect(freeQuote.usdBaseCents).toBe(1000);
+    expect(freeQuote.usdDiscountCents).toBe(1000);
+    expect(freeQuote.finalUsdCents).toBe(0);
+    expect(freeQuote.payableGhs).toBe(0);
+    expect(freeQuote.paystackPesewas).toBe(0);
+
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as unknown as TestUserRow;
+    const prevSecret = process.env.PAYSTACK_SECRET_KEY;
+    delete process.env.PAYSTACK_SECRET_KEY;
+    try {
+      const idempKey = `idemp_${generateId('k')}`;
+      const result = await initializePaystackOrder({
+        user: userRow,
+        quotationId: freeQuote.quotationId,
+        idempotencyKey: idempKey,
+        callbackUrl: 'http://127.0.0.1:3000/billing?verify=1',
+      });
+      expect(result.freeWithCoupon).toBe(true);
+      expect(result.status).toBe('verified');
+      expect(result.payableGhs).toBe(0);
+      expect(result.paystackPesewas).toBe(0);
+      expect(result.authorizationUrl).toBeNull();
+
+      // Idempotent retry preserves freeWithCoupon
+      const retryResult = await initializePaystackOrder({
+        user: userRow,
+        quotationId: freeQuote.quotationId,
+        idempotencyKey: idempKey,
+        callbackUrl: 'http://127.0.0.1:3000/billing?verify=1',
+      });
+      expect(retryResult.freeWithCoupon).toBe(true);
+      expect(retryResult.orderId).toBe(result.orderId);
+
+      // Reusing same converted quotationId with a fresh idempotencyKey fails
+      await expect(
+        initializePaystackOrder({
+          user: userRow,
+          quotationId: freeQuote.quotationId,
+          idempotencyKey: `idemp_${generateId('k')}`,
+          callbackUrl: 'http://127.0.0.1:3000/billing?verify=1',
+        })
+      ).rejects.toThrow(/already been used/i);
+
+      // Subscription is immediately active on Pro and coupon redemption_count incremented
+      const updatedUser = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as unknown as TestUserRow;
+      const entitlement = resolveUserEntitlement(updatedUser);
+      expect(entitlement.planCode).toBe('pro');
+      expect(entitlement.accessState).toBe('active_subscription');
+      expect(entitlement.hasProductivityAccess).toBe(true);
+
+      const couponAfter = db
+        .prepare('SELECT redemption_count FROM coupons WHERE id = ?')
+        .get(free100Id) as {redemption_count: number};
+      expect(couponAfter.redemption_count).toBe(1);
+    } finally {
+      if (prevSecret !== undefined) {
+        process.env.PAYSTACK_SECRET_KEY = prevSecret;
+      }
+    }
+  });
+});
+

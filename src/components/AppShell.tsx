@@ -134,7 +134,7 @@ export const AppShell: React.FC<{children: React.ReactNode}> = ({children}) => {
 
   const websiteInfoLinks = [
     {to: '/features', label: 'Features Overview'},
-    {to: '/pricing', label: 'Pricing & FX Calculator'},
+    {to: '/pricing', label: 'Pricing'},
     {to: '/blog', label: 'Product Guides'},
     {to: '/about', label: 'About NexaDay'},
     {to: '/contact', label: 'Contact Us'},

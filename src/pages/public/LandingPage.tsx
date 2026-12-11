@@ -16,7 +16,7 @@ import {
   Sparkles,
   WifiOff,
 } from 'lucide-react';
-import type {ExchangeRateInfo, PlanDefinition} from '../../../shared/types';
+import type {PlanDefinition} from '../../../shared/types';
 import {
   InteractiveCard,
   NEXA_EASE,
@@ -30,27 +30,19 @@ import {apiFetch} from '../../lib/api';
 import {PUBLIC_FAQ_ITEMS} from '../../lib/seoConfig';
 import {useAppStore} from '../../store/useAppStore';
 
-interface PricingPlanPayload extends PlanDefinition {
-  monthlyGhs: number | null;
-  annualGhs: number | null;
-}
-
 export const LandingPage: React.FC = () => {
   const authenticated = useAppStore((s) => s.authenticated);
+  const entitlement = useAppStore((s) => s.entitlement);
   const [annual, setAnnual] = useState(false);
-  const [plans, setPlans] = useState<PricingPlanPayload[]>([]);
-  const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
+  const [plans, setPlans] = useState<PlanDefinition[]>([]);
   const [cmsHero, setCmsHero] = useState<{title: string; body_html: string} | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [previewStage, setPreviewStage] = useState<number>(0);
 
   useEffect(() => {
-    apiFetch<{plans: PricingPlanPayload[]; exchangeRate: ExchangeRateInfo | null}>(
-      '/api/public/pricing'
-    )
+    apiFetch<{plans: PlanDefinition[]}>('/api/public/pricing')
       .then((d) => {
         setPlans(d.plans);
-        setRate(d.exchangeRate);
       })
       .catch(() => {});
 
@@ -342,16 +334,17 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Live USD -> GHS Pricing Preview */}
+      {/* Plans Preview */}
       <section className="py-16 border-t border-slate-200 dark:border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
             <div>
               <h2 className="text-2xl sm:text-3xl font-bold text-[#101828] dark:text-white">
-                Simple USD Plans with Automatic GHS Checkout Conversion
+                Simple, Transparent Plans
               </h2>
               <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300">
-                Start with a full 7-day free trial. Annual billing gives 12 months for the price of 10.
+                Start with a full 7-day free trial or subscribe directly to Plus or Pro. Annual
+                billing gives 12 months for the price of 10.
               </p>
             </div>
 
@@ -381,13 +374,6 @@ export const LandingPage: React.FC = () => {
             </div>
           </div>
 
-          {rate && (
-            <p className="mt-4 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              Current Reference Rate: USD 1 = GHS {rate.rate.toFixed(4)} · Source: {rate.provider} ·
-              Updated {new Date(rate.fetchedAt).toLocaleString()}
-            </p>
-          )}
-
           <StaggerGroup className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
             {plans.map((plan) => {
               const usdPrice =
@@ -396,13 +382,24 @@ export const LandingPage: React.FC = () => {
                   : annual
                     ? plan.usdAnnualCents / 100
                     : plan.usdMonthlyCents / 100;
-              const ghsPrice =
-                plan.code === 'trial'
-                  ? 0
-                  : annual
-                    ? plan.annualGhs
-                    : plan.monthlyGhs;
               const isPro = plan.code === 'pro';
+              const interval = annual ? 'annual' : 'monthly';
+              const targetHref =
+                plan.code === 'trial'
+                  ? authenticated
+                    ? entitlement?.hasProductivityAccess
+                      ? '/app'
+                      : '/upgrade'
+                    : '/auth?mode=trial'
+                  : authenticated
+                    ? `/upgrade?plan=${plan.code}&interval=${interval}`
+                    : `/auth?mode=trial&plan=${plan.code}&interval=${interval}`;
+              const ctaLabel =
+                plan.code === 'trial'
+                  ? authenticated && entitlement?.hasProductivityAccess
+                    ? 'Open Trial Workspace'
+                    : 'Start Free Trial'
+                  : `Buy ${plan.name}`;
 
               return (
                 <StaggerItem key={plan.id}>
@@ -427,11 +424,6 @@ export const LandingPage: React.FC = () => {
                         <span className="text-3xl font-extrabold text-[#101828] dark:text-white tabular-nums">
                           USD {usdPrice}
                         </span>
-                        {ghsPrice !== null && ghsPrice > 0 && (
-                          <span className="text-sm font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                            (≈ GHS {ghsPrice.toFixed(2)})
-                          </span>
-                        )}
                       </div>
 
                       <ul className="mt-6 space-y-2.5 text-sm text-slate-600 dark:text-slate-300">
@@ -445,14 +437,14 @@ export const LandingPage: React.FC = () => {
                     </div>
 
                     <Link
-                      to="/auth?mode=trial"
+                      to={targetHref}
                       className={`mt-8 w-full min-h-[44px] rounded-xl flex items-center justify-center text-sm font-semibold transition-colors ${
                         plan.code === 'trial'
                           ? 'bg-[#101828] dark:bg-slate-800 text-white hover:opacity-90'
                           : 'bg-[#2563EB] text-white hover:bg-blue-700'
                       }`}
                     >
-                      {plan.code === 'trial' ? 'Start Free Trial' : 'Start with 7-Day Free Trial'}
+                      {ctaLabel}
                     </Link>
                   </InteractiveCard>
                 </StaggerItem>

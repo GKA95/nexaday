@@ -1,7 +1,8 @@
-import React, {useEffect, useState} from 'react';
-import {Link, Navigate, useNavigate} from 'react-router-dom';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {Link, Navigate, useNavigate, useSearchParams} from 'react-router-dom';
 import {
   Check,
+  CheckCircle2,
   Download,
   HelpCircle,
   Lock,
@@ -10,8 +11,10 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
+  Tag,
+  X,
 } from 'lucide-react';
-import type {EntitlementSummary, ExchangeRateInfo, PlanCode, PlanDefinition} from '../../../shared/types';
+import type {EntitlementSummary, PlanCode, PlanDefinition} from '../../../shared/types';
 import {BrandLogo} from '../../components/BrandLogo';
 import {PageTransition} from '../../components/MotionPrimitives';
 import {apiFetch} from '../../lib/api';
@@ -34,6 +37,13 @@ interface LockedQuotation {
   currency: 'GHS';
   expiresAt: string;
   validityMinutes: number;
+}
+
+interface AppliedCouponState {
+  code: string;
+  discountType: 'percent' | 'fixed_usd_cents';
+  discountValue: number;
+  planRestriction: string | null;
 }
 
 const FALLBACK_UPGRADE_PLANS: PlanDefinition[] = [
@@ -81,6 +91,29 @@ const FALLBACK_UPGRADE_PLANS: PlanDefinition[] = [
   },
 ];
 
+function computeCouponPreviewCents(
+  usdBaseCents: number,
+  planCode: string,
+  coupon: AppliedCouponState | null
+): {discountCents: number; finalCents: number; applies: boolean} {
+  if (!coupon) {
+    return {discountCents: 0, finalCents: usdBaseCents, applies: false};
+  }
+  if (coupon.planRestriction && coupon.planRestriction !== planCode) {
+    return {discountCents: 0, finalCents: usdBaseCents, applies: false};
+  }
+  const raw =
+    coupon.discountType === 'percent'
+      ? Math.round((usdBaseCents * coupon.discountValue) / 100)
+      : coupon.discountValue;
+  const discountCents = Math.min(usdBaseCents, Math.max(0, raw));
+  return {
+    discountCents,
+    finalCents: Math.max(0, usdBaseCents - discountCents),
+    applies: discountCents > 0,
+  };
+}
+
 export const UpgradePage: React.FC = () => {
   const {
     authenticated,
@@ -90,36 +123,183 @@ export const UpgradePage: React.FC = () => {
     isDark,
     toggleTheme,
     setSessionFromAuth,
+    bootstrapAuth,
     showToast,
     logout,
   } = useAppStore();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  const [annual, setAnnual] = useState(false);
+  const initialPlanParam = searchParams.get('plan');
+  const initialSelectedPlan: 'plus' | 'pro' | null =
+    initialPlanParam === 'plus' || initialPlanParam === 'pro' ? initialPlanParam : null;
+  const initialAnnual = searchParams.get('interval') === 'annual';
+  const initialCoupon = (searchParams.get('coupon') || '').trim().toUpperCase();
+
+  const [annual, setAnnual] = useState(initialAnnual);
+  const [selectedPlan, setSelectedPlan] = useState<'plus' | 'pro' | null>(initialSelectedPlan);
   const [plans, setPlans] = useState<PlanDefinition[]>(FALLBACK_UPGRADE_PLANS);
-  const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
   const [paystackConfigured, setPaystackConfigured] = useState(false);
-  const [couponCode, setCouponCode] = useState('');
+
+  const [couponInput, setCouponInput] = useState(initialCoupon);
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCouponState | null>(null);
+  const [validatingCoupon, setValidatingCoupon] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
   const [quote, setQuote] = useState<LockedQuotation | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
   const [activatingFree, setActivatingFree] = useState<PlanCode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const quoteSeqRef = useRef(0);
+  const checkoutPanelRef = useRef<HTMLDivElement | null>(null);
+  const initialAutoHandledRef = useRef(false);
+
   useEffect(() => {
     if (!authenticated) return;
     apiFetch<{
       plans: PlanDefinition[];
-      exchangeRate: ExchangeRateInfo | null;
       paystackConfigured: boolean;
     }>('/api/billing/status')
       .then((d) => {
         setPlans(d.plans);
-        setRate(d.exchangeRate);
         setPaystackConfigured(d.paystackConfigured);
       })
       .catch(() => {});
   }, [authenticated]);
+
+  const requestQuote = useCallback(
+    async (
+      planCode: 'plus' | 'pro',
+      intervalAnnual: boolean,
+      activeCouponCode?: string | null,
+      scrollToSummary = false
+    ) => {
+      const seq = ++quoteSeqRef.current;
+      setSelectedPlan(planCode);
+      setLoadingQuote(true);
+      setError(null);
+      try {
+        const res = await apiFetch<{quotation: LockedQuotation}>('/api/billing/quote', {
+          method: 'POST',
+          body: JSON.stringify({
+            planCode,
+            billingInterval: intervalAnnual ? 'annual' : 'monthly',
+            couponCode: activeCouponCode?.trim() || undefined,
+          }),
+        });
+        if (seq !== quoteSeqRef.current) return;
+        setQuote(res.quotation);
+        if (scrollToSummary) {
+          window.setTimeout(() => {
+            checkoutPanelRef.current?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+          }, 50);
+        }
+      } catch (err) {
+        if (seq !== quoteSeqRef.current) return;
+        setQuote(null);
+        setError(err instanceof Error ? err.message : 'Could not calculate payment total.');
+      } finally {
+        if (seq === quoteSeqRef.current) {
+          setLoadingQuote(false);
+        }
+      }
+    },
+    []
+  );
+
+  const applyCouponCode = useCallback(
+    async (rawCode?: string) => {
+      const code = (rawCode ?? couponInput).trim().toUpperCase();
+      setCouponError(null);
+      setError(null);
+      if (!code) {
+        setAppliedCoupon(null);
+        if (selectedPlan) {
+          await requestQuote(selectedPlan, annual, null);
+        }
+        return;
+      }
+
+      setValidatingCoupon(true);
+      try {
+        const res = await apiFetch<{
+          valid: boolean;
+          coupon: AppliedCouponState;
+        }>('/api/billing/validate-coupon', {
+          method: 'POST',
+          body: JSON.stringify({
+            couponCode: code,
+            planCode: selectedPlan ?? undefined,
+            billingInterval: annual ? 'annual' : 'monthly',
+          }),
+        });
+        setCouponInput(res.coupon.code);
+        setAppliedCoupon(res.coupon);
+        if (selectedPlan) {
+          await requestQuote(selectedPlan, annual, res.coupon.code);
+        }
+      } catch (err) {
+        setAppliedCoupon(null);
+        const msg = err instanceof Error ? err.message : 'Coupon code is invalid or inactive.';
+        setCouponError(msg);
+        if (selectedPlan) {
+          await requestQuote(selectedPlan, annual, null);
+        }
+      } finally {
+        setValidatingCoupon(false);
+      }
+    },
+    [annual, couponInput, requestQuote, selectedPlan]
+  );
+
+  const removeCoupon = async () => {
+    setCouponInput('');
+    setAppliedCoupon(null);
+    setCouponError(null);
+    setError(null);
+    if (selectedPlan) {
+      await requestQuote(selectedPlan, annual, null);
+    }
+  };
+
+  useEffect(() => {
+    if (!authenticated || !user || initialAutoHandledRef.current) return;
+    if (user.role !== 'customer') return;
+    initialAutoHandledRef.current = true;
+
+    const runInitial = async () => {
+      let validCode: string | null = null;
+      if (initialCoupon) {
+        setValidatingCoupon(true);
+        try {
+          const res = await apiFetch<{valid: boolean; coupon: AppliedCouponState}>(
+            '/api/billing/validate-coupon',
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                couponCode: initialCoupon,
+                planCode: initialSelectedPlan ?? undefined,
+                billingInterval: initialAnnual ? 'annual' : 'monthly',
+              }),
+            }
+          );
+          setAppliedCoupon(res.coupon);
+          validCode = res.coupon.code;
+        } catch (err) {
+          setCouponError(err instanceof Error ? err.message : 'Coupon code is invalid.');
+        } finally {
+          setValidatingCoupon(false);
+        }
+      }
+      if (initialSelectedPlan) {
+        await requestQuote(initialSelectedPlan, initialAnnual, validCode, false);
+      }
+    };
+
+    void runInitial();
+  }, [authenticated, initialAnnual, initialCoupon, initialSelectedPlan, requestQuote, user]);
 
   if (authLoading) {
     return (
@@ -158,23 +338,13 @@ export const UpgradePage: React.FC = () => {
     }
   };
 
-  const requestQuote = async (planCode: 'plus' | 'pro') => {
-    setLoadingQuote(true);
-    setError(null);
-    try {
-      const res = await apiFetch<{quotation: LockedQuotation}>('/api/billing/quote', {
-        method: 'POST',
-        body: JSON.stringify({
-          planCode,
-          billingInterval: annual ? 'annual' : 'monthly',
-          couponCode: couponCode.trim() || undefined,
-        }),
-      });
-      setQuote(res.quotation);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not calculate quotation.');
-    } finally {
-      setLoadingQuote(false);
+  const handleIntervalSwitch = async (nextAnnual: boolean) => {
+    if (nextAnnual === annual) return;
+    setAnnual(nextAnnual);
+    if (selectedPlan && !isAdmin) {
+      await requestQuote(selectedPlan, nextAnnual, appliedCoupon?.code ?? null);
+    } else {
+      setQuote(null);
     }
   };
 
@@ -184,13 +354,23 @@ export const UpgradePage: React.FC = () => {
     setError(null);
     try {
       const idempotencyKey = `chk_${quote.quotationId}_${Date.now()}`;
-      const res = await apiFetch<{authorizationUrl: string | null}>('/api/billing/checkout', {
+      const res = await apiFetch<{
+        authorizationUrl: string | null;
+        freeWithCoupon?: boolean;
+        reference?: string;
+      }>('/api/billing/checkout', {
         method: 'POST',
         body: JSON.stringify({
           quotationId: quote.quotationId,
           idempotencyKey,
         }),
       });
+      if (res.freeWithCoupon) {
+        await bootstrapAuth({silent: true});
+        showToast(`${quote.planName} activated with coupon!`);
+        navigate(`/billing?coupon_activated=${encodeURIComponent(res.reference || quote.quotationId)}`);
+        return;
+      }
       if (res.authorizationUrl) {
         window.location.href = res.authorizationUrl;
       }
@@ -270,7 +450,9 @@ export const UpgradePage: React.FC = () => {
                   ? 'Admin Free Access — All Plans Unlocked'
                   : isExpired
                     ? 'Your Free Trial Has Ended'
-                    : 'Upgrade Your NexaDay Plan'}
+                    : selectedPlan
+                      ? `Complete Your NexaDay ${selectedPlan === 'pro' ? 'Pro' : 'Plus'} Purchase`
+                      : 'Choose or Upgrade Your NexaDay Plan'}
               </h1>
               <p className="mt-2 text-sm sm:text-base text-slate-600 dark:text-slate-300">
                 {isAdmin
@@ -329,15 +511,12 @@ export const UpgradePage: React.FC = () => {
           </div>
         )}
 
-        {/* Controls: Billing cycle + Coupon */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {/* Controls: Billing cycle + Apply Coupon */}
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
           <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800 self-start">
             <button
               type="button"
-              onClick={() => {
-                setAnnual(false);
-                setQuote(null);
-              }}
+              onClick={() => void handleIntervalSwitch(false)}
               className={`px-4 py-2 rounded-lg text-xs font-semibold min-h-[38px] ${
                 !annual ? 'bg-white dark:bg-[#101828]' : 'text-slate-600 dark:text-slate-300'
               }`}
@@ -346,10 +525,7 @@ export const UpgradePage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setAnnual(true);
-                setQuote(null);
-              }}
+              onClick={() => void handleIntervalSwitch(true)}
               className={`px-4 py-2 rounded-lg text-xs font-semibold min-h-[38px] ${
                 annual ? 'bg-white dark:bg-[#101828]' : 'text-slate-600 dark:text-slate-300'
               }`}
@@ -358,34 +534,86 @@ export const UpgradePage: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={couponCode}
-              onChange={(e) => setCouponCode(e.target.value)}
-              placeholder="Coupon code (optional)"
-              className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#101828] px-3.5 text-sm"
-            />
-          </div>
+          {!isAdmin && (
+            <div className="w-full md:w-auto space-y-1.5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void applyCouponCode();
+                }}
+                className="flex items-center gap-2"
+              >
+                <div className="relative flex-1 md:w-56">
+                  <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => {
+                      setCouponInput(e.target.value.toUpperCase());
+                      if (couponError) setCouponError(null);
+                    }}
+                    placeholder="Enter coupon code"
+                    aria-label="Coupon code"
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#101828] pl-9 pr-3 text-sm uppercase"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={validatingCoupon || !couponInput.trim()}
+                  className="min-h-[42px] px-4 rounded-xl bg-[#101828] dark:bg-[#2563EB] hover:opacity-90 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                >
+                  {validatingCoupon ? 'Applying...' : 'Apply Coupon'}
+                </button>
+                {appliedCoupon && (
+                  <button
+                    type="button"
+                    onClick={() => void removeCoupon()}
+                    aria-label="Remove coupon"
+                    className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </form>
+              {appliedCoupon && (
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[#16A34A]">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Coupon <strong>{appliedCoupon.code}</strong> applied (
+                    {appliedCoupon.discountType === 'percent'
+                      ? `${appliedCoupon.discountValue}% off`
+                      : `$${(appliedCoupon.discountValue / 100).toFixed(2)} off`}
+                    {appliedCoupon.planRestriction
+                      ? ` · ${appliedCoupon.planRestriction.toUpperCase()} plan`
+                      : ''}
+                    )
+                  </span>
+                </div>
+              )}
+              {couponError && (
+                <p className="text-xs font-medium text-[#DC2626]">{couponError}</p>
+              )}
+            </div>
+          )}
         </div>
-
-        {rate && (
-          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            Latest Approved Rate: USD 1 = GHS {rate.rate.toFixed(4)} · Provider: {rate.provider} ·
-            Updated {new Date(rate.fetchedAt).toLocaleString()}
-          </p>
-        )}
 
         {/* Plan Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {plans.map((plan) => {
             const usdCents = annual ? plan.usdAnnualCents : plan.usdMonthlyCents;
             const usd = usdCents / 100;
-            const estGhs = rate ? ((usdCents * rate.rate) / 100).toFixed(2) : null;
+            const preview = computeCouponPreviewCents(usdCents, plan.code, appliedCoupon);
+            const isSelected = selectedPlan === plan.code;
+
             return (
               <div
                 key={plan.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 flex flex-col justify-between"
+                className={`rounded-2xl border bg-white dark:bg-[#101828] p-6 flex flex-col justify-between transition-colors ${
+                  isSelected
+                    ? 'border-[#2563EB] ring-1 ring-[#2563EB]'
+                    : 'border-slate-200 dark:border-slate-800'
+                }`}
               >
                 <div>
                   <div className="flex items-center justify-between">
@@ -394,12 +622,21 @@ export const UpgradePage: React.FC = () => {
                       {annual ? 'Annual' : 'Monthly'}
                     </span>
                   </div>
-                  <div className="mt-4 flex items-baseline gap-2">
-                    <span className="text-3xl font-extrabold tabular-nums">USD {usd}</span>
-                    {estGhs && (
-                      <span className="text-sm text-slate-500 dark:text-slate-400 tabular-nums">
-                        (≈ GHS {estGhs})
-                      </span>
+                  <div className="mt-4 flex flex-wrap items-baseline gap-2.5">
+                    {preview.applies ? (
+                      <>
+                        <span className="text-lg font-semibold text-slate-400 line-through tabular-nums">
+                          USD {usd.toFixed(2)}
+                        </span>
+                        <span className="text-3xl font-extrabold text-[#16A34A] tabular-nums">
+                          USD {(preview.finalCents / 100).toFixed(2)}
+                        </span>
+                        <span className="text-xs font-semibold text-[#16A34A]">
+                          Save USD {(preview.discountCents / 100).toFixed(2)} ({appliedCoupon?.code})
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-3xl font-extrabold tabular-nums">USD {usd}</span>
                     )}
                   </div>
                   <ul className="mt-5 space-y-2 text-sm text-slate-600 dark:text-slate-300">
@@ -414,34 +651,77 @@ export const UpgradePage: React.FC = () => {
 
                 <button
                   type="button"
-                  disabled={loadingQuote || activatingFree !== null}
-                  onClick={() =>
-                    isAdmin
-                      ? activateAdminFreePlan(plan.code as 'plus' | 'pro')
-                      : requestQuote(plan.code as 'plus' | 'pro')
-                  }
-                  className="mt-6 w-full min-h-[46px] rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-semibold"
+                  disabled={loadingQuote || validatingCoupon || activatingFree !== null}
+                  onClick={async () => {
+                    if (isAdmin) {
+                      await activateAdminFreePlan(plan.code as 'plus' | 'pro');
+                      return;
+                    }
+                    let couponToUse = appliedCoupon?.code ?? null;
+                    const trimmedInput = couponInput.trim().toUpperCase();
+                    if (trimmedInput && trimmedInput !== couponToUse) {
+                      setValidatingCoupon(true);
+                      setCouponError(null);
+                      try {
+                        const res = await apiFetch<{valid: boolean; coupon: AppliedCouponState}>(
+                          '/api/billing/validate-coupon',
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              couponCode: trimmedInput,
+                              planCode: plan.code,
+                              billingInterval: annual ? 'annual' : 'monthly',
+                            }),
+                          }
+                        );
+                        setCouponInput(res.coupon.code);
+                        setAppliedCoupon(res.coupon);
+                        couponToUse = res.coupon.code;
+                      } catch (err) {
+                        setAppliedCoupon(null);
+                        setCouponError(
+                          err instanceof Error ? err.message : 'Coupon code is invalid or inactive.'
+                        );
+                        setValidatingCoupon(false);
+                        return;
+                      } finally {
+                        setValidatingCoupon(false);
+                      }
+                    }
+                    await requestQuote(
+                      plan.code as 'plus' | 'pro',
+                      annual,
+                      couponToUse,
+                      true
+                    );
+                  }}
+                  className="mt-6 w-full min-h-[46px] rounded-xl bg-[#2563EB] hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold"
                 >
                   {isAdmin
                     ? activatingFree === plan.code
                       ? 'Activating...'
                       : `Activate Free (${plan.name})`
-                    : loadingQuote
-                      ? 'Locking GHS Rate...'
-                      : `Select ${plan.name}`}
+                    : loadingQuote && selectedPlan === plan.code
+                      ? 'Preparing Checkout...'
+                      : isSelected && quote
+                        ? `Selected · ${plan.name}`
+                        : `Select & Pay for ${plan.name}`}
                 </button>
               </div>
             );
           })}
         </div>
 
-        {/* Locked Payment Quotation Summary */}
+        {/* Payment Summary Before Paying */}
         {quote && (
-          <div className="rounded-2xl border-2 border-[#2563EB] bg-white dark:bg-[#101828] p-6 space-y-4">
+          <div
+            ref={checkoutPanelRef}
+            className="rounded-2xl border-2 border-[#2563EB] bg-white dark:bg-[#101828] p-6 space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-lg font-bold">Locked Payment Quotation</h3>
+              <h3 className="text-lg font-bold">Payment Summary</h3>
               <span className="text-xs font-medium text-slate-500 tabular-nums">
-                Valid until {new Date(quote.expiresAt).toLocaleTimeString()} ({quote.validityMinutes} min lock)
+                Price locked for {quote.validityMinutes} minutes
               </span>
             </div>
 
@@ -453,33 +733,46 @@ export const UpgradePage: React.FC = () => {
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-500">USD Base / Final</div>
+                <div className="text-xs text-slate-500">Plan Subtotal</div>
                 <div className="font-semibold tabular-nums">
-                  USD {(quote.finalUsdCents / 100).toFixed(2)}
-                  {quote.usdDiscountCents > 0 && ` (-$${(quote.usdDiscountCents / 100).toFixed(2)})`}
+                  USD {(quote.usdBaseCents / 100).toFixed(2)}
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-500">Locked USD/GHS Rate</div>
-                <div className="font-semibold tabular-nums">1 USD = {quote.appliedRate.toFixed(4)} GHS</div>
+                <div className="text-xs text-slate-500">
+                  {quote.couponCode ? `Coupon (${quote.couponCode})` : 'Coupon Discount'}
+                </div>
+                <div
+                  className={`font-semibold tabular-nums ${
+                    quote.usdDiscountCents > 0 ? 'text-[#16A34A]' : 'text-slate-500'
+                  }`}
+                >
+                  {quote.usdDiscountCents > 0
+                    ? `-USD ${(quote.usdDiscountCents / 100).toFixed(2)} (Total USD ${(quote.finalUsdCents / 100).toFixed(2)})`
+                    : 'None applied'}
+                </div>
               </div>
               <div>
-                <div className="text-xs text-slate-500">Actual Payable Amount</div>
+                <div className="text-xs text-slate-500">Amount to Pay</div>
                 <div className="text-lg font-extrabold text-[#2563EB] tabular-nums">
-                  GHS {quote.payableGhs.toFixed(2)}
+                  {quote.finalUsdCents === 0
+                    ? 'GHS 0.00 (Free)'
+                    : `GHS ${quote.payableGhs.toFixed(2)}`}
                 </div>
               </div>
             </div>
 
-            <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0" />
-              <span>
-                Payment currency is Ghanaian Cedis (GHS) via Paystack (MTN Mobile Money, Telecel
-                Cash, ATMoney, Visa, Mastercard). No silent renewals.
-              </span>
-            </p>
+            {quote.finalUsdCents > 0 && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#16A34A] shrink-0" />
+                <span>
+                  Checkout is processed securely in GHS via Paystack (MTN Mobile Money, Telecel
+                  Cash, ATMoney, Visa, Mastercard). No silent renewals.
+                </span>
+              </p>
+            )}
 
-            {!paystackConfigured && (
+            {quote.finalUsdCents > 0 && !paystackConfigured && (
               <div className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 p-3 rounded-xl">
                 Paystack checkout is currently unavailable while payment credentials are being configured by the administrator.
               </div>
@@ -492,8 +785,12 @@ export const UpgradePage: React.FC = () => {
               className="w-full sm:w-auto min-h-[46px] px-6 rounded-xl bg-[#16A34A] hover:bg-green-700 disabled:opacity-60 text-white text-sm font-semibold"
             >
               {checkingOut
-                ? 'Initializing Paystack...'
-                : `Pay GHS ${quote.payableGhs.toFixed(2)} Securely via Paystack`}
+                ? quote.finalUsdCents === 0
+                  ? 'Activating Subscription...'
+                  : 'Initializing Paystack...'
+                : quote.finalUsdCents === 0
+                  ? `Activate ${quote.planName} Free with Coupon`
+                  : `Pay GHS ${quote.payableGhs.toFixed(2)} Securely via Paystack`}
             </button>
           </div>
         )}

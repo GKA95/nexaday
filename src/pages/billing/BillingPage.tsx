@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {Link, Navigate, useSearchParams} from 'react-router-dom';
 import {CheckCircle2, Download, Moon, Printer, Sun} from 'lucide-react';
-import type {EntitlementSummary, ExchangeRateInfo, PlanCode} from '../../../shared/types';
+import type {EntitlementSummary, PlanCode} from '../../../shared/types';
 import {BrandLogo} from '../../components/BrandLogo';
 import {PageTransition} from '../../components/MotionPrimitives';
 import {apiFetch} from '../../lib/api';
@@ -12,6 +12,8 @@ interface OrderRow {
   payment_reference: string;
   plan_code: string;
   billing_interval: string;
+  usd_base_cents?: number;
+  usd_discount_cents?: number;
   final_usd_cents: number;
   applied_rate: number;
   payable_ghs: number;
@@ -38,7 +40,6 @@ export const BillingPage: React.FC = () => {
   } = useAppStore();
   const [searchParams] = useSearchParams();
   const [orders, setOrders] = useState<OrderRow[]>([]);
-  const [rate, setRate] = useState<ExchangeRateInfo | null>(null);
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [switchingPlan, setSwitchingPlan] = useState(false);
@@ -46,26 +47,31 @@ export const BillingPage: React.FC = () => {
   const loadBilling = async () => {
     const res = await apiFetch<{
       orders: OrderRow[];
-      exchangeRate: ExchangeRateInfo | null;
       entitlement: EntitlementSummary;
     }>('/api/billing/status');
     setOrders(res.orders);
-    setRate(res.exchangeRate);
   };
 
   useEffect(() => {
     if (!authenticated) return;
     const reference = searchParams.get('reference') || searchParams.get('trxref');
+    const couponActivated = searchParams.get('coupon_activated');
     if (reference) {
       apiFetch<{ok: boolean}>(`/api/billing/verify/${encodeURIComponent(reference)}`)
         .then(async () => {
           setVerifyMsg(`Payment reference ${reference} verified and subscription activated.`);
-          await bootstrapAuth();
+          await bootstrapAuth({silent: true});
           await loadBilling();
         })
         .catch((err) => {
           setVerifyMsg(err instanceof Error ? err.message : 'Unable to verify payment.');
         });
+    } else if (couponActivated) {
+      setVerifyMsg(
+        `Coupon applied and subscription activated (Reference: ${couponActivated}).`
+      );
+      bootstrapAuth({silent: true}).catch(() => {});
+      loadBilling().catch(() => {});
     } else {
       loadBilling().catch(() => {});
     }
@@ -113,8 +119,13 @@ export const BillingPage: React.FC = () => {
       `Receipt Reference: ${order.payment_reference}`,
       `Customer Email: ${user.email}`,
       `Plan: NexaDay ${order.plan_code.toUpperCase()} (${order.billing_interval})`,
+      ...(order.usd_discount_cents && order.usd_discount_cents > 0
+        ? [
+            `USD Subtotal: USD ${(((order.usd_base_cents ?? order.final_usd_cents + order.usd_discount_cents)) / 100).toFixed(2)}`,
+            `Coupon Discount: -USD ${(order.usd_discount_cents / 100).toFixed(2)}`,
+          ]
+        : []),
       `USD Final Amount: USD ${(order.final_usd_cents / 100).toFixed(2)}`,
-      `Applied Exchange Rate: 1 USD = ${order.applied_rate.toFixed(4)} GHS`,
       `Amount Paid: ${order.currency} ${order.payable_ghs.toFixed(2)}`,
       `Channel: ${order.channel || 'Paystack'}`,
       `Status: ${order.status.toUpperCase()}`,
@@ -210,12 +221,6 @@ export const BillingPage: React.FC = () => {
               </div>
             </div>
           </div>
-
-          {rate && (
-            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              Current USD/GHS Rate: 1 USD = {rate.rate.toFixed(4)} GHS ({rate.provider})
-            </div>
-          )}
 
           {isAdmin && (
             <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 p-4 flex flex-wrap items-center justify-between gap-3">

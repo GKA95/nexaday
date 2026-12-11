@@ -37,11 +37,18 @@ const GoogleGlyph: React.FC = () => (
   </svg>
 );
 
+const CHECKOUT_INTENT_KEY = 'nexaday_post_auth_checkout';
+
 export const AuthPage: React.FC = () => {
   const {authenticated, entitlement, setSessionFromAuth, isDark, toggleTheme} = useAppStore();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const mode = searchParams.get('mode') === 'trial' ? 'trial' : 'login';
+  const rawPlan = searchParams.get('plan');
+  const selectedPlan: 'plus' | 'pro' | null =
+    rawPlan === 'plus' || rawPlan === 'pro' ? rawPlan : null;
+  const selectedInterval = searchParams.get('interval') === 'annual' ? 'annual' : 'monthly';
+  const selectedCoupon = searchParams.get('coupon') || '';
   const urlErrorCode = searchParams.get('error');
   const urlReason = searchParams.get('reason');
 
@@ -123,7 +130,33 @@ export const AuthPage: React.FC = () => {
         setError(null);
         const {token, user, entitlement: ent, redirectPath} = data.payload;
         await setSessionFromAuth(user, ent, token);
-        if (redirectPath) {
+        let storedCheckout: {plan?: string; interval?: string; coupon?: string} | null = null;
+        try {
+          const raw = sessionStorage.getItem(CHECKOUT_INTENT_KEY);
+          if (raw) {
+            storedCheckout = JSON.parse(raw);
+            sessionStorage.removeItem(CHECKOUT_INTENT_KEY);
+          }
+        } catch {
+          // ignore storage errors
+        }
+        const effectivePlan =
+          selectedPlan ||
+          (storedCheckout?.plan === 'plus' || storedCheckout?.plan === 'pro'
+            ? storedCheckout.plan
+            : null);
+        const effectiveInterval =
+          selectedPlan ? selectedInterval : storedCheckout?.interval === 'annual' ? 'annual' : 'monthly';
+        const effectiveCoupon = selectedCoupon || storedCheckout?.coupon || '';
+
+        if (effectivePlan) {
+          const qp = new URLSearchParams({
+            plan: effectivePlan,
+            interval: effectiveInterval,
+          });
+          if (effectiveCoupon) qp.set('coupon', effectiveCoupon);
+          navigate(`/upgrade?${qp.toString()}`);
+        } else if (redirectPath) {
           navigate(redirectPath);
         } else if (!ent.hasProductivityAccess) {
           navigate('/upgrade');
@@ -147,10 +180,34 @@ export const AuthPage: React.FC = () => {
         popupTimerRef.current = null;
       }
     };
-  }, [loadGoogleAuthUrl, navigate, setSessionFromAuth]);
+  }, [loadGoogleAuthUrl, navigate, selectedCoupon, selectedInterval, selectedPlan, setSessionFromAuth]);
 
   if (authenticated && entitlement) {
-    return <Navigate to={entitlement.hasProductivityAccess ? '/app' : '/upgrade'} replace />;
+    let targetPath = entitlement.hasProductivityAccess ? '/app' : '/upgrade';
+    let storedCheckout: {plan?: string; interval?: string; coupon?: string} | null = null;
+    try {
+      const raw = sessionStorage.getItem(CHECKOUT_INTENT_KEY);
+      if (raw) {
+        storedCheckout = JSON.parse(raw);
+        sessionStorage.removeItem(CHECKOUT_INTENT_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    const effectivePlan =
+      selectedPlan ||
+      (storedCheckout?.plan === 'plus' || storedCheckout?.plan === 'pro'
+        ? storedCheckout.plan
+        : null);
+    if (effectivePlan) {
+      const effectiveInterval =
+        selectedPlan ? selectedInterval : storedCheckout?.interval === 'annual' ? 'annual' : 'monthly';
+      const effectiveCoupon = selectedCoupon || storedCheckout?.coupon || '';
+      const qp = new URLSearchParams({plan: effectivePlan, interval: effectiveInterval});
+      if (effectiveCoupon) qp.set('coupon', effectiveCoupon);
+      targetPath = `/upgrade?${qp.toString()}`;
+    }
+    return <Navigate to={targetPath} replace />;
   }
 
   const switchMode = (nextMode: 'login' | 'trial') => {
@@ -159,11 +216,14 @@ export const AuthPage: React.FC = () => {
     setConfirmPassword('');
     setShowPassword(false);
     setShowConfirmPassword(false);
-    if (nextMode === 'trial') {
-      setSearchParams({mode: 'trial'});
-    } else {
-      setSearchParams({});
+    const nextParams = new URLSearchParams();
+    if (nextMode === 'trial') nextParams.set('mode', 'trial');
+    if (selectedPlan) {
+      nextParams.set('plan', selectedPlan);
+      nextParams.set('interval', selectedInterval);
+      if (selectedCoupon) nextParams.set('coupon', selectedCoupon);
     }
+    setSearchParams(nextParams);
   };
 
   const handleGoogleSignIn = async () => {
@@ -171,6 +231,21 @@ export const AuthPage: React.FC = () => {
     if (!googleConfigured || !googleUrl) {
       setError('Google Sign-In is currently unavailable. Check /diagnostics or use email and password above.');
       return;
+    }
+
+    if (selectedPlan) {
+      try {
+        sessionStorage.setItem(
+          CHECKOUT_INTENT_KEY,
+          JSON.stringify({
+            plan: selectedPlan,
+            interval: selectedInterval,
+            coupon: selectedCoupon,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
     }
 
     if (window.self === window.top) {
@@ -277,7 +352,14 @@ export const AuthPage: React.FC = () => {
       });
 
       await setSessionFromAuth(res.user, res.entitlement, res.token);
-      if (!res.entitlement.hasProductivityAccess) {
+      if (selectedPlan) {
+        const qp = new URLSearchParams({
+          plan: selectedPlan,
+          interval: selectedInterval,
+        });
+        if (selectedCoupon) qp.set('coupon', selectedCoupon);
+        navigate(`/upgrade?${qp.toString()}`);
+      } else if (!res.entitlement.hasProductivityAccess) {
         navigate('/upgrade');
       } else if (!res.user.onboardingCompleted) {
         navigate('/onboarding');
@@ -318,13 +400,32 @@ export const AuthPage: React.FC = () => {
             <BrandLogo heightClass="h-8" />
           </Link>
           <h1 className="text-2xl font-bold tracking-tight text-[#101828] dark:text-white pt-2">
-            {mode === 'login' ? 'Sign in to NexaDay' : 'Create your NexaDay account'}
+            {selectedPlan
+              ? mode === 'login'
+                ? `Sign in to pay for NexaDay ${selectedPlan === 'pro' ? 'Pro' : 'Plus'}`
+                : `Create account for NexaDay ${selectedPlan === 'pro' ? 'Pro' : 'Plus'}`
+              : mode === 'login'
+                ? 'Sign in to NexaDay'
+                : 'Create your NexaDay account'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            {mode === 'login'
-              ? 'Enter your email and password below to sign in to your workspace.'
-              : 'Fresh account registration requires full name, email, password (minimum 8 characters), and confirmation.'}
+            {selectedPlan
+              ? `Next step: review your ${selectedInterval} plan, apply any coupon code, and complete payment.`
+              : mode === 'login'
+                ? 'Enter your email and password below to sign in to your workspace.'
+                : 'Fresh account registration requires full name, email, password (minimum 8 characters), and confirmation.'}
           </p>
+          {selectedPlan && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setSearchParams({mode: 'trial'})}
+                className="text-xs font-semibold text-[#2563EB] hover:underline"
+              >
+                Or start a 7-day free trial instead
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-6 sm:p-7 shadow-xs space-y-5">
@@ -483,9 +584,13 @@ export const AuthPage: React.FC = () => {
                   ? mode === 'login'
                     ? 'Signing in...'
                     : 'Creating account...'
-                  : mode === 'login'
-                    ? 'Sign in'
-                    : 'Create account & start free trial'}
+                  : selectedPlan
+                    ? mode === 'login'
+                      ? 'Sign in & Continue to Payment'
+                      : 'Continue to Payment'
+                    : mode === 'login'
+                      ? 'Sign in'
+                      : 'Create account & start free trial'}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>

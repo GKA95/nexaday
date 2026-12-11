@@ -9,6 +9,112 @@ import {getPlanByCode, resolveUserEntitlement, type UserRow} from './entitlement
 import {getLatestApprovedExchangeRate} from './exchange.ts';
 import {generateId, sha256Hex} from './security.ts';
 
+export interface ValidatedCouponPreview {
+  id: string;
+  code: string;
+  discountType: 'percent' | 'fixed_usd_cents';
+  discountValue: number;
+  planRestriction: string | null;
+  usdBaseCents?: number;
+  usdDiscountCents?: number;
+  finalUsdCents?: number;
+}
+
+export function validateCouponForUser(params: {
+  userId: string;
+  couponCode: string;
+  planCode?: Exclude<PlanCode, 'trial'>;
+  billingInterval?: Exclude<BillingInterval, 'trial'>;
+}): ValidatedCouponPreview {
+  const db = getDb();
+  const code = params.couponCode.trim().toUpperCase();
+  if (!code) {
+    throw new Error('Please enter a coupon code.');
+  }
+
+  const coupon = db
+    .prepare('SELECT * FROM coupons WHERE code = ? AND is_active = 1')
+    .get(code) as
+    | {
+        id: string;
+        code: string;
+        discount_type: 'percent' | 'fixed_usd_cents';
+        discount_value: number;
+        plan_restriction: string | null;
+        first_payment_only: number;
+        max_redemptions: number | null;
+        redemption_count: number;
+        per_user_limit: number;
+        expires_at: string | null;
+      }
+    | undefined;
+
+  if (!coupon) {
+    throw new Error('Coupon code is invalid or inactive.');
+  }
+  if (coupon.expires_at && new Date(coupon.expires_at).getTime() <= Date.now()) {
+    throw new Error('This coupon code has expired.');
+  }
+  if (
+    coupon.max_redemptions !== null &&
+    coupon.redemption_count >= coupon.max_redemptions
+  ) {
+    throw new Error('This coupon has reached its maximum redemption limit.');
+  }
+  if (params.planCode && coupon.plan_restriction && coupon.plan_restriction !== params.planCode) {
+    throw new Error(`Coupon is restricted to the ${coupon.plan_restriction} plan.`);
+  }
+  if (coupon.first_payment_only === 1) {
+    const priorPaid = db
+      .prepare(
+        "SELECT COUNT(*) as cnt FROM payment_orders WHERE user_id = ? AND status = 'verified'"
+      )
+      .get(params.userId) as {cnt: number};
+    if (priorPaid.cnt > 0) {
+      throw new Error('This coupon is valid on first payment only.');
+    }
+  }
+  const userUses = db
+    .prepare(
+      `SELECT COUNT(*) as cnt FROM payment_quotations q
+       JOIN payment_orders o ON o.quotation_id = q.id
+       WHERE q.user_id = ? AND q.coupon_code = ? AND o.status = 'verified'`
+    )
+    .get(params.userId, code) as {cnt: number};
+  if (userUses.cnt >= coupon.per_user_limit) {
+    throw new Error('You have already used this coupon code.');
+  }
+
+  let usdBaseCents: number | undefined;
+  let usdDiscountCents: number | undefined;
+  let finalUsdCents: number | undefined;
+
+  if (params.planCode) {
+    const plan = getPlanByCode(params.planCode);
+    if (plan && plan.isActive) {
+      const interval = params.billingInterval || 'monthly';
+      usdBaseCents = interval === 'annual' ? plan.usdAnnualCents : plan.usdMonthlyCents;
+      const rawDiscount =
+        coupon.discount_type === 'percent'
+          ? Math.round((usdBaseCents * coupon.discount_value) / 100)
+          : coupon.discount_value;
+      usdDiscountCents = Math.min(usdBaseCents, Math.max(0, rawDiscount));
+      finalUsdCents = Math.max(0, usdBaseCents - usdDiscountCents);
+    }
+  }
+
+  return {
+    id: coupon.id,
+    code: coupon.code,
+    discountType: coupon.discount_type,
+    discountValue: coupon.discount_value,
+    planRestriction: coupon.plan_restriction,
+    usdBaseCents,
+    usdDiscountCents,
+    finalUsdCents,
+  };
+}
+
 export async function createPaymentQuotation(params: {
   userId: string;
   planCode: Exclude<PlanCode, 'trial'>;
@@ -35,66 +141,14 @@ export async function createPaymentQuotation(params: {
   let appliedCouponCode: string | null = null;
 
   if (params.couponCode && params.couponCode.trim()) {
-    const code = params.couponCode.trim().toUpperCase();
-    const coupon = db
-      .prepare('SELECT * FROM coupons WHERE code = ? AND is_active = 1')
-      .get(code) as
-      | {
-          id: string;
-          code: string;
-          discount_type: 'percent' | 'fixed_usd_cents';
-          discount_value: number;
-          plan_restriction: string | null;
-          first_payment_only: number;
-          max_redemptions: number | null;
-          redemption_count: number;
-          per_user_limit: number;
-          expires_at: string | null;
-        }
-      | undefined;
-
-    if (!coupon) {
-      throw new Error('Coupon code is invalid or inactive.');
-    }
-    if (coupon.expires_at && new Date(coupon.expires_at).getTime() <= Date.now()) {
-      throw new Error('This coupon code has expired.');
-    }
-    if (
-      coupon.max_redemptions !== null &&
-      coupon.redemption_count >= coupon.max_redemptions
-    ) {
-      throw new Error('This coupon has reached its maximum redemption limit.');
-    }
-    if (coupon.plan_restriction && coupon.plan_restriction !== params.planCode) {
-      throw new Error(`Coupon is restricted to the ${coupon.plan_restriction} plan.`);
-    }
-    if (coupon.first_payment_only === 1) {
-      const priorPaid = db
-        .prepare(
-          "SELECT COUNT(*) as cnt FROM payment_orders WHERE user_id = ? AND status = 'verified'"
-        )
-        .get(params.userId) as {cnt: number};
-      if (priorPaid.cnt > 0) {
-        throw new Error('This coupon is valid on first payment only.');
-      }
-    }
-    const userUses = db
-      .prepare(
-        `SELECT COUNT(*) as cnt FROM payment_quotations q
-         JOIN payment_orders o ON o.quotation_id = q.id
-         WHERE q.user_id = ? AND q.coupon_code = ? AND o.status = 'verified'`
-      )
-      .get(params.userId, code) as {cnt: number};
-    if (userUses.cnt >= coupon.per_user_limit) {
-      throw new Error('You have already used this coupon code.');
-    }
-
-    if (coupon.discount_type === 'percent') {
-      usdDiscountCents = Math.round((usdBaseCents * coupon.discount_value) / 100);
-    } else {
-      usdDiscountCents = coupon.discount_value;
-    }
-    appliedCouponCode = coupon.code;
+    const validated = validateCouponForUser({
+      userId: params.userId,
+      couponCode: params.couponCode,
+      planCode: params.planCode,
+      billingInterval: params.billingInterval,
+    });
+    usdDiscountCents = validated.usdDiscountCents ?? 0;
+    appliedCouponCode = validated.code;
   }
 
   const converted = calculateGhsFromUsdCents(
@@ -184,6 +238,8 @@ export async function initializePaystackOrder(params: {
       payableGhs: existingOrder.payable_ghs,
       paystackPesewas: existingOrder.paystack_pesewas,
       status: existingOrder.status,
+      freeWithCoupon:
+        existingOrder.status === 'verified' && existingOrder.paystack_pesewas === 0,
       accessCode: existingOrder.paystack_access_code,
       authorizationUrl: null,
       paystackConfigured: Boolean(process.env.PAYSTACK_SECRET_KEY),
@@ -212,8 +268,57 @@ export async function initializePaystackOrder(params: {
   if (!quote) {
     throw new Error('Payment quotation not found.');
   }
+  if (quote.status !== 'open') {
+    throw new Error('This payment quotation has already been used. Please select your plan again.');
+  }
   if (new Date(quote.expires_at).getTime() <= Date.now()) {
     throw new Error('Payment quotation has expired. Please refresh your quote to continue.');
+  }
+
+  const orderId = generateId('ord');
+  const reference = `NXD-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const nowIso = new Date().toISOString();
+
+  // If a 100% coupon reduces the payable amount to 0, activate subscription directly without Paystack
+  if (quote.final_usd_cents <= 0 || quote.paystack_pesewas <= 0) {
+    db.prepare(`
+      INSERT INTO payment_orders (
+        id, quotation_id, user_id, idempotency_key, payment_reference,
+        plan_code, billing_interval, usd_base_cents, usd_discount_cents,
+        final_usd_cents, applied_rate, rate_source, payable_ghs,
+        paystack_pesewas, currency, status, paystack_access_code,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'GHS', 'pending', NULL, ?, ?)
+    `).run(
+      orderId,
+      quote.id,
+      params.user.id,
+      params.idempotencyKey,
+      reference,
+      quote.plan_code,
+      quote.billing_interval,
+      quote.usd_base_cents,
+      quote.usd_discount_cents,
+      0,
+      quote.applied_rate,
+      quote.rate_source,
+      nowIso,
+      nowIso
+    );
+    db.prepare("UPDATE payment_quotations SET status = 'converted' WHERE id = ?").run(quote.id);
+    activatePaidSubscriptionForOrder(orderId, 'coupon_100', 0);
+
+    return {
+      orderId,
+      reference,
+      payableGhs: 0,
+      paystackPesewas: 0,
+      status: 'verified',
+      freeWithCoupon: true,
+      accessCode: null,
+      authorizationUrl: null,
+      paystackConfigured: true,
+    };
   }
 
   const secretKey = process.env.PAYSTACK_SECRET_KEY;
@@ -222,10 +327,6 @@ export async function initializePaystackOrder(params: {
       'PAYSTACK_NOT_CONFIGURED: Paystack secret key is not yet configured on the server. Add PAYSTACK_SECRET_KEY in environment secrets to enable GHS checkout.'
     );
   }
-
-  const orderId = generateId('ord');
-  const reference = `NXD-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  const nowIso = new Date().toISOString();
 
   const paystackRes = await fetch('https://api.paystack.co/transaction/initialize', {
     method: 'POST',
