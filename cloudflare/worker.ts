@@ -1455,12 +1455,25 @@ export default {
           store.getSystemSetting('ai_trial_allowed', true),
         ]);
 
+        const asBool = (val: unknown, fallback: boolean): boolean => {
+          if (typeof val === 'boolean') return val;
+          if (typeof val === 'number') return val !== 0;
+          if (typeof val === 'string') {
+            const lower = val.trim().toLowerCase();
+            if (['false', '0', 'off', 'no', 'disabled'].includes(lower)) return false;
+            if (['true', '1', 'on', 'yes', 'enabled'].includes(lower)) return true;
+          }
+          return fallback;
+        };
+        const aiEnabledBool = asBool(aiEnabled, true);
+        const emergencyBool = asBool(emergencyShutdown, false);
+
         return jsonResponse({
-          aiEnabled: Boolean(aiEnabled) && !Boolean(emergencyShutdown),
-          emergencyShutdown: Boolean(emergencyShutdown),
+          aiEnabled: aiEnabledBool && !emergencyBool,
+          emergencyShutdown: emergencyBool,
           aiMode,
-          aiFreeOnly: Boolean(aiFreeOnly),
-          trialAllowed: Boolean(trialAllowed),
+          aiFreeOnly: asBool(aiFreeOnly, true),
+          trialAllowed: asBool(trialAllowed, true),
           creditBalance,
           ageVerifiedForAi: ctx.user!.age_verified_for_ai === 1,
           aiConsentGranted: ctx.user!.ai_consent_granted === 1,

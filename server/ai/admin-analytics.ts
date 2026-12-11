@@ -176,6 +176,17 @@ export async function getAiControlCenterOverview(params: {
   );
   const payingSubscribersCount = Number(payingSubsRow?.cnt ?? 0);
 
+  const asBool = (val: unknown, fallback: boolean): boolean => {
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'number') return val !== 0;
+    if (typeof val === 'string') {
+      const lower = val.trim().toLowerCase();
+      if (['false', '0', 'off', 'no', 'disabled'].includes(lower)) return false;
+      if (['true', '1', 'on', 'yes', 'enabled'].includes(lower)) return true;
+    }
+    return fallback;
+  };
+
   return {
     period: params.period,
     providers: providersSnapshot,
@@ -184,15 +195,15 @@ export async function getAiControlCenterOverview(params: {
     quotasToday,
     quotasMonth,
     emergencySettings: {
-      ai_enabled,
-      ai_emergency_shutdown,
+      ai_enabled: asBool(ai_enabled, true),
+      ai_emergency_shutdown: asBool(ai_emergency_shutdown, false),
       ai_mode,
-      ai_free_only,
-      ai_paid_fallback_enabled,
-      ai_monthly_paid_budget_usd,
-      ai_daily_global_request_cap,
-      ai_daily_user_limit,
-      ai_trial_allowed,
+      ai_free_only: asBool(ai_free_only, true),
+      ai_paid_fallback_enabled: asBool(ai_paid_fallback_enabled, false),
+      ai_monthly_paid_budget_usd: Number(ai_monthly_paid_budget_usd ?? 0),
+      ai_daily_global_request_cap: Number(ai_daily_global_request_cap ?? 5000),
+      ai_daily_user_limit: Number(ai_daily_user_limit ?? 25),
+      ai_trial_allowed: asBool(ai_trial_allowed, true),
     },
     analytics: {
       totalRequests: totalReqs,

@@ -49,19 +49,34 @@ export interface AiGatewayDeps {
   adapters?: Record<AiProviderId, AiProviderAdapter>;
 }
 
+function coerceBooleanSetting(value: unknown, fallback: boolean): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return value !== 0;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (['false', '0', 'off', 'no', 'disabled'].includes(normalized)) return false;
+    if (['true', '1', 'on', 'yes', 'enabled'].includes(normalized)) return true;
+  }
+  return fallback;
+}
+
 export async function assertGatewayAllowedForUser(params: {
   store: AiStoreAdapter;
   user: AiUserContext;
   isAdmin: boolean;
 }): Promise<void> {
-  const [aiEnabled, emergencyShutdown, trialAllowed, dailyUserLimit, dailyGlobalCap] =
+  const [aiEnabledRaw, emergencyShutdownRaw, trialAllowedRaw, dailyUserLimit, dailyGlobalCap] =
     await Promise.all([
-      params.store.getSystemSetting<boolean>('ai_enabled', true),
-      params.store.getSystemSetting<boolean>('ai_emergency_shutdown', false),
-      params.store.getSystemSetting<boolean>('ai_trial_allowed', true),
+      params.store.getSystemSetting<unknown>('ai_enabled', true),
+      params.store.getSystemSetting<unknown>('ai_emergency_shutdown', false),
+      params.store.getSystemSetting<unknown>('ai_trial_allowed', true),
       params.store.getSystemSetting<number>('ai_daily_user_limit', 25),
       params.store.getSystemSetting<number>('ai_daily_global_request_cap', 5000),
     ]);
+
+  const aiEnabled = coerceBooleanSetting(aiEnabledRaw, true);
+  const emergencyShutdown = coerceBooleanSetting(emergencyShutdownRaw, false);
+  const trialAllowed = coerceBooleanSetting(trialAllowedRaw, true);
 
   if (!aiEnabled || emergencyShutdown) {
     throw new NormalizedAiError({

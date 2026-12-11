@@ -484,6 +484,33 @@ export const AdminAiControlCenter: React.FC<{
         </div>
       )}
 
+      {data && (!data.emergencySettings.ai_enabled || data.emergencySettings.ai_emergency_shutdown) && (
+        <div className="rounded-2xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-xs font-bold text-red-700 dark:text-red-300">
+              AI Gateway Blocked Globally ({!data.emergencySettings.ai_enabled ? 'ai_enabled = false' : ''}
+              {!data.emergencySettings.ai_enabled && data.emergencySettings.ai_emergency_shutdown ? ' · ' : ''}
+              {data.emergencySettings.ai_emergency_shutdown ? 'Emergency Kill Switch Active' : ''})
+            </div>
+            <div className="text-[11px] text-red-600 dark:text-red-400">
+              Users see &ldquo;AI assistant is temporarily disabled by system administration.&rdquo; until restored.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              updateEmergency(
+                {ai_enabled: true, ai_emergency_shutdown: false},
+                'Restored global AI Gateway (ai_enabled=true, ai_emergency_shutdown=false).'
+              )
+            }
+            className="px-4 py-2 rounded-xl bg-[#16A34A] text-white font-semibold whitespace-nowrap shrink-0"
+          >
+            Enable AI Gateway Now
+          </button>
+        </div>
+      )}
+
       {data && (
         <>
           {/* SUBTAB 1: ANALYTICS & QUOTAS */}
@@ -1105,6 +1132,25 @@ export const AdminAiControlCenter: React.FC<{
                 <h3 className="text-sm font-bold">Global AI Kill Switch & Free-Tier Guardrails</h3>
 
                 <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateEmergency(
+                        {ai_enabled: !data.emergencySettings.ai_enabled},
+                        `Global AI Master Switch ${
+                          !data.emergencySettings.ai_enabled ? 'enabled' : 'disabled'
+                        }.`
+                      )
+                    }
+                    className={`px-4 py-2 rounded-xl font-semibold border whitespace-nowrap shrink-0 ${
+                      data.emergencySettings.ai_enabled
+                        ? 'border-[#16A34A] text-[#16A34A]'
+                        : 'border-red-500 text-red-600 bg-red-50 dark:bg-red-950/30'
+                    }`}
+                  >
+                    Global AI Master Switch: {data.emergencySettings.ai_enabled ? 'ENABLED' : 'DISABLED'}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() =>

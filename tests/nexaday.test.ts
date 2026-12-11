@@ -3257,5 +3257,29 @@ describe('Multi-LLM AI Gateway, Fallback, Privacy, Credits & Admin Control Cente
         ),
     });
     expect(discoveredGem).toEqual(['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+
+    // String "false" for ai_emergency_shutdown must NOT trigger system-administration disablement
+    const {assertGatewayAllowedForUser} = await import('../server/ai/gateway.ts');
+    const mockStore = {
+      async getSystemSetting<T>(key: string, fallback: T): Promise<T> {
+        if (key === 'ai_enabled') return 'true' as unknown as T;
+        if (key === 'ai_emergency_shutdown') return 'false' as unknown as T;
+        if (key === 'ai_trial_allowed') return 'true' as unknown as T;
+        return fallback;
+      },
+      async getUserDailyRequestCount() {
+        return 0;
+      },
+      async listQuotaUsageForWindow() {
+        return [];
+      },
+    } as any;
+    await expect(
+      assertGatewayAllowedForUser({
+        store: mockStore,
+        user: {userId: 'u_test', subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: true, timezone: 'UTC'},
+        isAdmin: false,
+      })
+    ).resolves.toBeUndefined();
   });
 });
