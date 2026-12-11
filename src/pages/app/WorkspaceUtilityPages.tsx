@@ -70,7 +70,7 @@ export const TemplatesPage: React.FC = () => {
 
   const syncAfterTemplateChange = async (nextState: UserTemplateState) => {
     setTemplateState(nextState);
-    await Promise.all([bootstrapAuth(), refreshWorkspaceData()]);
+    await Promise.all([bootstrapAuth({silent: true}), refreshWorkspaceData({silent: true})]);
   };
 
   const applyTemplate = async (id: string) => {
@@ -102,7 +102,7 @@ export const TemplatesPage: React.FC = () => {
         }
       );
       setTemplateState(res.templateState);
-      await bootstrapAuth();
+      await bootstrapAuth({silent: true});
       showToast(`Default template set to ${res.templateState.defaultTemplateTitle}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update default template.');
@@ -796,7 +796,7 @@ export const SettingsPage: React.FC = () => {
         workingHoursEnd: workingEnd,
       }),
     });
-    await bootstrapAuth();
+    await bootstrapAuth({silent: true});
     showToast('Profile updated');
   };
 
@@ -891,7 +891,7 @@ export const SettingsPage: React.FC = () => {
           }),
         });
       }
-      await refreshWorkspaceData();
+      await refreshWorkspaceData({silent: true});
       setStatusMsg('Encrypted backup decrypted and restored successfully.');
     } catch {
       setStatusMsg('Failed to decrypt backup. Verify passphrase and file integrity.');

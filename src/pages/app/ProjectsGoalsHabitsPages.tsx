@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {CheckCircle2, Flame, FolderKanban, Plus, Repeat, Target, Trash2} from 'lucide-react';
-import type {GoalTimeframe, HabitRecord} from '../../../shared/types';
+import type {GoalRecord, GoalTimeframe, HabitRecord, ProjectRecord} from '../../../shared/types';
 import {apiFetch} from '../../lib/api';
 import {
   createHabitOfflineFirst,
@@ -10,7 +10,15 @@ import {
 import {useAppStore} from '../../store/useAppStore';
 
 export const ProjectsPage: React.FC = () => {
-  const {projects, tasks, entitlement, refreshWorkspaceData, showToast} = useAppStore();
+  const {
+    projects,
+    tasks,
+    entitlement,
+    upsertProjectLocal,
+    removeProjectLocal,
+    refreshWorkspaceData,
+    showToast,
+  } = useAppStore();
   const [name, setName] = useState('');
   const [objectives, setObjectives] = useState('');
   const [deadline, setDeadline] = useState('');
@@ -21,7 +29,7 @@ export const ProjectsPage: React.FC = () => {
     if (!name.trim()) return;
     setError(null);
     try {
-      await apiFetch('/api/productivity/projects', {
+      const res = await apiFetch<{project?: ProjectRecord}>('/api/productivity/projects', {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim(),
@@ -29,10 +37,11 @@ export const ProjectsPage: React.FC = () => {
           deadline: deadline || null,
         }),
       });
+      if (res.project) upsertProjectLocal(res.project);
       setName('');
       setObjectives('');
       setDeadline('');
-      await refreshWorkspaceData();
+      void refreshWorkspaceData({silent: true});
       showToast('Project created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create project.');
@@ -45,17 +54,29 @@ export const ProjectsPage: React.FC = () => {
     const next = project.milestones.map((m) =>
       m.id === milestoneId ? {...m, completed: !m.completed} : m
     );
-    await apiFetch(`/api/productivity/projects/${projectId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({milestones: next}),
-    });
-    await refreshWorkspaceData();
+    upsertProjectLocal({...project, milestones: next, updatedAt: new Date().toISOString()});
+    try {
+      await apiFetch(`/api/productivity/projects/${projectId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({milestones: next}),
+      });
+      void refreshWorkspaceData({silent: true});
+    } catch {
+      upsertProjectLocal(project);
+    }
   };
 
   const deleteProject = async (id: string) => {
-    await apiFetch(`/api/productivity/projects/${id}`, {method: 'DELETE'});
-    await refreshWorkspaceData();
+    const existing = projects.find((p) => p.id === id);
+    removeProjectLocal(id);
     showToast('Project removed');
+    try {
+      await apiFetch(`/api/productivity/projects/${id}`, {method: 'DELETE'});
+      void refreshWorkspaceData({silent: true});
+    } catch {
+      if (existing) upsertProjectLocal(existing);
+      showToast('Unable to remove project');
+    }
   };
 
   return (
@@ -198,7 +219,14 @@ export const ProjectsPage: React.FC = () => {
 };
 
 export const GoalsPage: React.FC = () => {
-  const {goals, entitlement, refreshWorkspaceData, showToast} = useAppStore();
+  const {
+    goals,
+    entitlement,
+    upsertGoalLocal,
+    removeGoalLocal,
+    refreshWorkspaceData,
+    showToast,
+  } = useAppStore();
   const [title, setTitle] = useState('');
   const [timeframe, setTimeframe] = useState<GoalTimeframe>('quarterly');
   const [numericTarget, setNumericTarget] = useState(100);
@@ -210,7 +238,7 @@ export const GoalsPage: React.FC = () => {
     if (!title.trim()) return;
     setError(null);
     try {
-      await apiFetch('/api/productivity/goals', {
+      const res = await apiFetch<{goal?: GoalRecord}>('/api/productivity/goals', {
         method: 'POST',
         body: JSON.stringify({
           title: title.trim(),
@@ -219,8 +247,9 @@ export const GoalsPage: React.FC = () => {
           unitLabel,
         }),
       });
+      if (res.goal) upsertGoalLocal(res.goal);
       setTitle('');
-      await refreshWorkspaceData();
+      void refreshWorkspaceData({silent: true});
       showToast('Goal created');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create goal.');
@@ -229,19 +258,41 @@ export const GoalsPage: React.FC = () => {
 
   const updateProgress = async (id: string, current: number, target: number) => {
     const clamped = Math.max(0, current);
-    await apiFetch(`/api/productivity/goals/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
+    const existing = goals.find((g) => g.id === id);
+    const nextStatus = clamped >= target ? 'completed' : 'active';
+    if (existing) {
+      upsertGoalLocal({
+        ...existing,
         numericCurrent: clamped,
-        status: clamped >= target ? 'completed' : 'active',
-      }),
-    });
-    await refreshWorkspaceData();
+        status: nextStatus,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    try {
+      await apiFetch(`/api/productivity/goals/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          numericCurrent: clamped,
+          status: nextStatus,
+        }),
+      });
+      void refreshWorkspaceData({silent: true});
+    } catch {
+      if (existing) upsertGoalLocal(existing);
+    }
   };
 
   const deleteGoal = async (id: string) => {
-    await apiFetch(`/api/productivity/goals/${id}`, {method: 'DELETE'});
-    await refreshWorkspaceData();
+    const existing = goals.find((g) => g.id === id);
+    removeGoalLocal(id);
+    showToast('Goal deleted');
+    try {
+      await apiFetch(`/api/productivity/goals/${id}`, {method: 'DELETE'});
+      void refreshWorkspaceData({silent: true});
+    } catch {
+      if (existing) upsertGoalLocal(existing);
+      showToast('Unable to delete goal');
+    }
   };
 
   return (

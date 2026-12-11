@@ -1086,7 +1086,11 @@ async function startServer() {
       res.flushHeaders?.();
 
       const controller = new AbortController();
-      req.on('close', () => controller.abort());
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          controller.abort();
+        }
+      });
 
       const store = createSqliteAiStore();
       const env = buildNodeAiRuntimeEnv();

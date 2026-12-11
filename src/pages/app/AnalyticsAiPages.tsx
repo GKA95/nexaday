@@ -408,7 +408,7 @@ function makeOperationId(prefix = 'op'): string {
 }
 
 export const AiAssistantPage: React.FC = () => {
-  const {entitlement, tasks, habits, ideas, bootstrapAuth, showToast} = useAppStore();
+  const {entitlement, tasks, habits, ideas, setAiCreditsBalance, showToast} = useAppStore();
 
   const [activeTab, setActiveTab] = useState<'chat' | 'planner' | 'local'>('chat');
   const [isOnline, setIsOnline] = useState(
@@ -563,6 +563,9 @@ export const AiAssistantPage: React.FC = () => {
     ]);
     if (statusData) {
       setAiStatus(statusData);
+      if (typeof statusData.creditBalance === 'number') {
+        setAiCreditsBalance(statusData.creditBalance);
+      }
     }
     if (convData?.conversations) {
       setConversations(convData.conversations);
@@ -631,15 +634,23 @@ export const AiAssistantPage: React.FC = () => {
   };
 
   const deleteConversation = async (convId: string) => {
+    const prevConversations = conversations;
+    const wasActive = activeConversationId === convId;
+    const prevMessages = messages;
+    setConversations((prev) => prev.filter((c) => c.id !== convId));
+    if (wasActive) {
+      setActiveConversationId(null);
+      setMessages([]);
+    }
+    showToast('Conversation deleted');
     try {
       await apiFetch(`/api/ai/conversations/${convId}`, {method: 'DELETE'});
-      setConversations((prev) => prev.filter((c) => c.id !== convId));
-      if (activeConversationId === convId) {
-        setActiveConversationId(null);
-        setMessages([]);
-      }
-      showToast('Conversation deleted');
     } catch {
+      setConversations(prevConversations);
+      if (wasActive) {
+        setActiveConversationId(convId);
+        setMessages(prevMessages);
+      }
       showToast('Unable to delete conversation');
     }
   };
@@ -869,7 +880,7 @@ export const AiAssistantPage: React.FC = () => {
         }
       }
 
-      await Promise.all([bootstrapAuth({silent: true}), refreshGatewayMetaSilently()]);
+      await refreshGatewayMetaSilently();
     } catch (err) {
       if ((err as {name?: string})?.name !== 'AbortError') {
         setChatError(err instanceof Error ? err.message : 'Unable to stream AI response.');
@@ -922,7 +933,10 @@ export const AiAssistantPage: React.FC = () => {
         }),
       });
       setAiResponse(res);
-      await Promise.all([bootstrapAuth({silent: true}), refreshGatewayMetaSilently()]);
+      if (typeof res.remainingCredits === 'number') {
+        setAiCreditsBalance(res.remainingCredits);
+      }
+      await refreshGatewayMetaSilently();
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to process AI request.');
     } finally {

@@ -64,6 +64,7 @@ interface AppState {
   clearToast: () => void;
   bootstrapAuth: (opts?: {silent?: boolean}) => Promise<void>;
   setSessionFromAuth: (user: ClientUser, entitlement: EntitlementSummary, token?: string) => Promise<void>;
+  setAiCreditsBalance: (balance: number) => void;
   logout: () => Promise<void>;
   refreshWorkspaceData: (opts?: {silent?: boolean}) => Promise<void>;
   setDailyFocus: (focus: DailyFocusRecord | null) => Promise<void>;
@@ -332,6 +333,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  setAiCreditsBalance: (balance) => {
+    set((s) =>
+      s.entitlement
+        ? {entitlement: {...s.entitlement, aiCreditsBalance: Math.max(0, balance)}}
+        : s
+    );
+  },
+
   logout: async () => {
     try {
       await apiFetch('/api/auth/logout', {method: 'POST'});
@@ -544,7 +553,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       } catch (err) {
         set({syncing: false});
         if (err instanceof ApiError && err.code === 'SUBSCRIPTION_REQUIRED') {
-          await get().bootstrapAuth();
+          await get().bootstrapAuth({silent: true});
         }
       } finally {
         inFlightPull = null;
