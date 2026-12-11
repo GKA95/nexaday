@@ -555,6 +555,20 @@ export const AiAssistantPage: React.FC = () => {
     }
   };
 
+  const refreshGatewayMetaSilently = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const [statusData, convData] = await Promise.all([
+      apiFetch<AiStatusPayload>('/api/ai/status').catch(() => null),
+      apiFetch<{conversations: AiConversation[]}>('/api/ai/conversations').catch(() => null),
+    ]);
+    if (statusData) {
+      setAiStatus(statusData);
+    }
+    if (convData?.conversations) {
+      setConversations(convData.conversations);
+    }
+  };
+
   useEffect(() => {
     loadGatewayStatusAndHistory();
   }, []);
@@ -855,7 +869,7 @@ export const AiAssistantPage: React.FC = () => {
         }
       }
 
-      await Promise.all([bootstrapAuth(), loadGatewayStatusAndHistory()]);
+      await Promise.all([bootstrapAuth({silent: true}), refreshGatewayMetaSilently()]);
     } catch (err) {
       if ((err as {name?: string})?.name !== 'AbortError') {
         setChatError(err instanceof Error ? err.message : 'Unable to stream AI response.');
@@ -908,7 +922,7 @@ export const AiAssistantPage: React.FC = () => {
         }),
       });
       setAiResponse(res);
-      await Promise.all([bootstrapAuth(), loadGatewayStatusAndHistory()]);
+      await Promise.all([bootstrapAuth({silent: true}), refreshGatewayMetaSilently()]);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Unable to process AI request.');
     } finally {

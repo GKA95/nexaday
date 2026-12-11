@@ -62,7 +62,7 @@ interface AppState {
   toggleTheme: () => void;
   showToast: (msg: string) => void;
   clearToast: () => void;
-  bootstrapAuth: () => Promise<void>;
+  bootstrapAuth: (opts?: {silent?: boolean}) => Promise<void>;
   setSessionFromAuth: (user: ClientUser, entitlement: EntitlementSummary, token?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshWorkspaceData: (opts?: {silent?: boolean}) => Promise<void>;
@@ -190,8 +190,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   clearToast: () => set({toastMessage: null}),
 
-  bootstrapAuth: async () => {
-    set({authLoading: true});
+  bootstrapAuth: async (opts) => {
+    const wasAuthenticated = get().authenticated;
+    if (!opts?.silent && !wasAuthenticated) {
+      set({authLoading: true});
+    }
     try {
       const data = await apiFetch<{
         authenticated: boolean;
@@ -237,7 +240,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         ]);
         await get().refreshPendingSyncCount();
 
-        if (data.entitlement.hasProductivityAccess) {
+        if (!opts?.silent && !wasAuthenticated && data.entitlement.hasProductivityAccess) {
           await get().refreshWorkspaceData();
         }
       } else {
