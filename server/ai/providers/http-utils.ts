@@ -154,6 +154,22 @@ export function normalizeThrownError(
       message: `${providerId} quota exhausted.`,
     });
   }
+  if (
+    lower.includes('404') ||
+    lower.includes('not_found') ||
+    lower.includes('is not found') ||
+    lower.includes('model_not_found') ||
+    lower.includes('model_decommissioned') ||
+    lower.includes('not supported for generatecontent') ||
+    lower.includes('does not exist')
+  ) {
+    return new NormalizedAiError({
+      providerId,
+      category: 'unsupported_capability',
+      retryable: true,
+      message: `${providerId} model unavailable: ${msg.slice(0, 140)}`,
+    });
+  }
   if (lower.includes('safety') || lower.includes('blocked')) {
     return new NormalizedAiError({
       providerId,

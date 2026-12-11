@@ -25,7 +25,7 @@ binding = "AI"
 [vars]
 # Optional: uncomment and set if you attach a custom domain (defaults to your live *.workers.dev URL)
 # APP_URL = "https://your-domain.com"
-GEMINI_MODEL = "gemini-4-hydrogen"
+GEMINI_MODEL = "gemini-2.5-flash"
 AI_MODE = "multi_llm_free"
 AI_PRIMARY_PROVIDER = "groq"
 AI_SECONDARY_PROVIDER = "gemini"

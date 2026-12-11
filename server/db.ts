@@ -168,7 +168,7 @@ function seedDefaults(db: DatabaseSync) {
     ai_mode: process.env.AI_MODE || 'multi_llm_free',
     ai_enabled: true,
     ai_emergency_shutdown: false,
-    ai_model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+    ai_model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
     ai_free_only: (process.env.AI_FREE_ONLY ?? 'true') !== 'false',
     ai_paid_fallback_enabled: (process.env.AI_PAID_FALLBACK_ENABLED ?? 'false') === 'true',
     ai_monthly_paid_budget_usd: Number(process.env.AI_MONTHLY_PAID_BUDGET_USD ?? 0),

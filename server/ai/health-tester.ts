@@ -1,6 +1,7 @@
 import {generateId} from '../security.ts';
 import {resetCircuitBreaker} from './circuit-breaker.ts';
 import {DEFAULT_ADAPTERS} from './gateway.ts';
+import {fetchAccessibleGeminiModels} from './providers/gemini.ts';
 import {fetchAccessibleGroqModels} from './providers/groq.ts';
 import {fetchAccessibleOpenRouterFreeModels} from './providers/openrouter.ts';
 import type {
@@ -33,7 +34,12 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
   );
   const enabledModels = models.filter((m) => m.isEnabled);
   const candidateModels = enabledModels.length > 0 ? enabledModels : models;
-  if (candidateModels.length === 0 && providerId !== 'groq' && providerId !== 'openrouter') {
+  if (
+    candidateModels.length === 0 &&
+    providerId !== 'groq' &&
+    providerId !== 'openrouter' &&
+    providerId !== 'gemini'
+  ) {
     return {
       ok: false,
       latencyMs: 0,
@@ -76,14 +82,16 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
   let discoveredModels: string[] | undefined;
   if (
     !workingModel &&
-    (providerId === 'groq' || providerId === 'openrouter') &&
+    (providerId === 'groq' || providerId === 'openrouter' || providerId === 'gemini') &&
     (lastResult?.category === 'unsupported_capability' || candidateModels.length === 0) &&
     adapter.isConfigured(env)
   ) {
     const accessible =
       providerId === 'groq'
         ? await fetchAccessibleGroqModels(env)
-        : await fetchAccessibleOpenRouterFreeModels(env);
+        : providerId === 'gemini'
+          ? await fetchAccessibleGeminiModels(env)
+          : await fetchAccessibleOpenRouterFreeModels(env);
     discoveredModels = accessible;
     const now = new Date().toISOString();
 
@@ -98,7 +106,9 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
             displayName:
               providerId === 'groq'
                 ? `${modelId} (Groq Auto-Discovered)`
-                : `${modelId} (OpenRouter Free Auto-Discovered)`,
+                : providerId === 'gemini'
+                  ? `${modelId} (Gemini Auto-Discovered)`
+                  : `${modelId} (OpenRouter Free Auto-Discovered)`,
             capabilities: ['chat', 'structured_output', 'streaming', 'planning', 'summarization'],
             contextWindow: 65536,
             maxInputTokens: 16384,

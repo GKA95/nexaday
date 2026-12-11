@@ -3231,5 +3231,31 @@ describe('Multi-LLM AI Gateway, Fallback, Privacy, Credits & Admin Control Cente
     expect(cfZeroAcctHealth.ok).toBe(false);
     expect(cfZeroAcctHealth.category).toBe('auth_failure');
     expect(cfZeroAcctHealth.message).toContain('0 accessible accounts');
+
+    // Gemini 404 NOT_FOUND normalizes to unsupported_capability and fetchAccessibleGeminiModels picks public free models
+    const {normalizeThrownError} = await import('../server/ai/providers/http-utils.ts');
+    const {fetchAccessibleGeminiModels} = await import('../server/ai/providers/gemini.ts');
+    const gem404 = normalizeThrownError(
+      'gemini',
+      new Error('{"error":{"code":404,"message":"models/gemini-4-hydrogen is not found","status":"NOT_FOUND"}}')
+    );
+    expect(gem404.category).toBe('unsupported_capability');
+    expect(gem404.retryable).toBe(true);
+
+    const discoveredGem = await fetchAccessibleGeminiModels({
+      geminiApiKey: 'AIzaSyTestPublicGeminiKey12345',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            models: [
+              {name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent']},
+              {name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent']},
+              {name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent']},
+            ],
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}}
+        ),
+    });
+    expect(discoveredGem).toEqual(['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
   });
 });

@@ -7,7 +7,65 @@ import {
   type AiProviderStreamChunk,
   type AiRuntimeEnv,
 } from '../types.ts';
-import {estimateTokenCount, normalizeThrownError} from './http-utils.ts';
+import {
+  createTimeoutSignal,
+  estimateTokenCount,
+  normalizeThrownError,
+} from './http-utils.ts';
+
+const GEMINI_MODELS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+export async function fetchAccessibleGeminiModels(env: AiRuntimeEnv): Promise<string[]> {
+  if (!env.geminiApiKey || env.geminiApiKey.trim().length <= 8) return [];
+  const fetchFn = env.fetchImpl ?? fetch;
+  const {signal, cleanup} = createTimeoutSignal(6000);
+  try {
+    const url = `${GEMINI_MODELS_ENDPOINT}?key=${encodeURIComponent(env.geminiApiKey.trim())}`;
+    const res = await fetchFn(url, {method: 'GET', signal});
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+    const candidates = (data.models ?? [])
+      .filter(
+        (m) =>
+          m.name &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => m.name!.replace(/^models\//, ''))
+      .filter(
+        (id) =>
+          id.startsWith('gemini-') &&
+          !id.includes('embedding') &&
+          !id.includes('tts') &&
+          !id.includes('image') &&
+          !id.includes('vision') &&
+          !id.includes('robotics') &&
+          !id.includes('computer-use')
+      );
+
+    const priority = [
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+      'gemini-2.0-flash-lite',
+      'gemini-4-hydrogen',
+      'gemini-3.5-flash-lite',
+    ];
+    return [
+      ...priority.filter((id) => candidates.includes(id)),
+      ...candidates.filter((id) => !priority.includes(id) && id.includes('flash')),
+    ];
+  } catch {
+    return [];
+  } finally {
+    cleanup();
+  }
+}
 
 function buildClient(apiKey: string): GoogleGenAI {
   return new GoogleGenAI({

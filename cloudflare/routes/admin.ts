@@ -788,7 +788,7 @@ export async function handleProtectedAdminRoute(ctx: RequestContext): Promise<Re
       getSystemSetting(db, 'ai_enabled', true),
       getSystemSetting(db, 'ai_emergency_shutdown', false),
       getSystemSetting(db, 'ai_mode', 'multi_llm_free'),
-      getSystemSetting(db, 'ai_model', 'gemini-4-hydrogen'),
+      getSystemSetting(db, 'ai_model', 'gemini-2.5-flash'),
       getSystemSetting(db, 'ai_free_only', true),
       getSystemSetting(db, 'ai_paid_fallback_enabled', false),
       getSystemSetting(db, 'ai_monthly_paid_budget_usd', 0),

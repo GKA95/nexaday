@@ -806,7 +806,7 @@ export async function ensureD1Seeded(db: D1Database, env: Env): Promise<void> {
     ai_mode: env.AI_MODE || 'multi_llm_free',
     ai_enabled: true,
     ai_emergency_shutdown: false,
-    ai_model: env.GEMINI_MODEL || 'gemini-4-hydrogen',
+    ai_model: env.GEMINI_MODEL || 'gemini-2.5-flash',
     ai_free_only: (env.AI_FREE_ONLY ?? 'true') !== 'false',
     ai_paid_fallback_enabled: (env.AI_PAID_FALLBACK_ENABLED ?? 'false') === 'true',
     ai_monthly_paid_budget_usd: Number(env.AI_MONTHLY_PAID_BUDGET_USD ?? 0),

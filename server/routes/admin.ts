@@ -662,7 +662,7 @@ adminRouter.get('/ai-settings', (_req, res) => {
     ai_enabled: getSystemSetting('ai_enabled', true),
     ai_emergency_shutdown: getSystemSetting('ai_emergency_shutdown', false),
     ai_mode: getSystemSetting('ai_mode', 'multi_llm_free'),
-    ai_model: getSystemSetting('ai_model', 'gemini-4-hydrogen'),
+    ai_model: getSystemSetting('ai_model', 'gemini-2.5-flash'),
     ai_free_only: getSystemSetting('ai_free_only', true),
     ai_paid_fallback_enabled: getSystemSetting('ai_paid_fallback_enabled', false),
     ai_monthly_paid_budget_usd: getSystemSetting('ai_monthly_paid_budget_usd', 0),
