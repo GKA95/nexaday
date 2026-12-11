@@ -2,6 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {generateId} from './security.ts';
+import {
+  buildDefaultFeatureRoutes,
+  buildDefaultModels,
+  buildDefaultPrivacyPolicies,
+  buildDefaultProviders,
+} from './ai/seed-defaults.ts';
 
 let dbInstance: DatabaseSync | null = null;
 
@@ -27,6 +33,16 @@ export function getDb(): DatabaseSync {
   );
   const schemaSql = fs.readFileSync(migrationPath, 'utf8');
   db.exec(schemaSql);
+
+  const multiLlmPath = path.resolve(
+    process.cwd(),
+    'cloudflare',
+    'migrations',
+    '0003_multi_llm.sql'
+  );
+  if (fs.existsSync(multiLlmPath)) {
+    db.exec(fs.readFileSync(multiLlmPath, 'utf8'));
+  }
 
   const userColumns = db.prepare("PRAGMA table_info('users')").all() as Array<{name: string}>;
   if (!userColumns.some((col) => col.name === 'password_hash')) {
@@ -149,10 +165,15 @@ function seedDefaults(db: DatabaseSync) {
     INSERT OR IGNORE INTO system_settings (key, value_json, updated_at) VALUES (?, ?, ?)
   `);
   const defaultSettings: Record<string, unknown> = {
-    ai_mode: process.env.AI_MODE || 'free_gemini_generic',
+    ai_mode: process.env.AI_MODE || 'multi_llm_free',
     ai_enabled: true,
     ai_emergency_shutdown: false,
     ai_model: process.env.GEMINI_MODEL || 'gemini-4-hydrogen',
+    ai_free_only: (process.env.AI_FREE_ONLY ?? 'true') !== 'false',
+    ai_paid_fallback_enabled: (process.env.AI_PAID_FALLBACK_ENABLED ?? 'false') === 'true',
+    ai_monthly_paid_budget_usd: Number(process.env.AI_MONTHLY_PAID_BUDGET_USD ?? 0),
+    ai_daily_global_request_cap: Number(process.env.AI_DAILY_GLOBAL_REQUEST_CAP ?? 5000),
+    ai_trial_allowed: true,
     ai_billable_enabled: false,
     ai_contextual_mode_enabled: false,
     ai_daily_user_limit: 25,
@@ -165,6 +186,9 @@ function seedDefaults(db: DatabaseSync) {
       project_roadmap: 3,
       research_assistance: 5,
       business_analysis: 5,
+      goal_development: 2,
+      habit_recommendations: 1,
+      productivity_summary: 1,
     },
     trial_duration_hours: 168,
     max_exchange_rate_age_hours: 48,
@@ -177,6 +201,127 @@ function seedDefaults(db: DatabaseSync) {
   };
   for (const [k, v] of Object.entries(defaultSettings)) {
     upsertSetting.run(k, JSON.stringify(v), now);
+  }
+
+  // 2b. Seed Multi-LLM providers, approved free models, privacy policies, circuit breakers & feature routes
+  const upsertProvider = db.prepare(`
+    INSERT OR IGNORE INTO ai_providers (
+      id, display_name, is_enabled, routing_priority, is_free_tier_only, allow_paid_models,
+      health_status, last_health_at, last_error_category, last_error_message,
+      rate_limit_rpm, rate_limit_rpd, token_limit_tpm, token_limit_tpd,
+      daily_neuron_limit, monthly_budget_usd, max_attempts, timeout_ms, config_json, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const upsertBreaker = db.prepare(`
+    INSERT OR IGNORE INTO ai_circuit_breakers (
+      provider_id, state, failure_count, consecutive_successes,
+      last_failure_at, open_until, retry_after_until, last_error_category, updated_at
+    ) VALUES (?, 'closed', 0, 0, NULL, NULL, NULL, NULL, ?)
+  `);
+  for (const p of buildDefaultProviders(now)) {
+    upsertProvider.run(
+      p.id,
+      p.displayName,
+      p.isEnabled ? 1 : 0,
+      p.routingPriority,
+      p.isFreeTierOnly ? 1 : 0,
+      p.allowPaidModels ? 1 : 0,
+      p.healthStatus,
+      p.lastHealthAt,
+      p.lastErrorCategory,
+      p.lastErrorMessage,
+      p.rateLimitRpm,
+      p.rateLimitRpd,
+      p.tokenLimitTpm,
+      p.tokenLimitTpd,
+      p.dailyNeuronLimit,
+      p.monthlyBudgetUsd,
+      p.maxAttempts,
+      p.timeoutMs,
+      JSON.stringify(p.configJson),
+      p.updatedAt
+    );
+    upsertBreaker.run(p.id, now);
+  }
+
+  const upsertModel = db.prepare(`
+    INSERT OR IGNORE INTO ai_models (
+      id, provider_id, model_id, display_name, capabilities_json,
+      context_window, max_input_tokens, max_output_tokens,
+      supports_structured_output, supports_streaming, is_free_tier,
+      is_commercial_use_allowed, privacy_tier, regional_availability,
+      rpm_limit, tpm_limit, estimated_input_cost_per_1m, estimated_output_cost_per_1m,
+      is_enabled, routing_priority, feature_tags_json, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const m of buildDefaultModels(now)) {
+    upsertModel.run(
+      m.id,
+      m.providerId,
+      m.modelId,
+      m.displayName,
+      JSON.stringify(m.capabilities),
+      m.contextWindow,
+      m.maxInputTokens,
+      m.maxOutputTokens,
+      m.supportsStructuredOutput ? 1 : 0,
+      m.supportsStreaming ? 1 : 0,
+      m.isFreeTier ? 1 : 0,
+      m.isCommercialUseAllowed ? 1 : 0,
+      m.privacyTier,
+      m.regionalAvailability,
+      m.rpmLimit,
+      m.tpmLimit,
+      m.estimatedInputCostPer1m,
+      m.estimatedOutputCostPer1m,
+      m.isEnabled ? 1 : 0,
+      m.routingPriority,
+      JSON.stringify(m.featureTags),
+      m.updatedAt
+    );
+  }
+
+  const upsertPrivacy = db.prepare(`
+    INSERT OR IGNORE INTO ai_provider_privacy_policies (
+      provider_id, terms_summary, commercial_use_permitted, data_retention_policy,
+      trains_on_data, regional_restrictions, age_restriction_min, privacy_settings_notes,
+      approved_classifications_json, is_reviewed_approved, reviewed_by, reviewed_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const pol of buildDefaultPrivacyPolicies(now)) {
+    upsertPrivacy.run(
+      pol.providerId,
+      pol.termsSummary,
+      pol.commercialUsePermitted ? 1 : 0,
+      pol.dataRetentionPolicy,
+      pol.trainsOnData ? 1 : 0,
+      pol.regionalRestrictions,
+      pol.ageRestrictionMin,
+      pol.privacySettingsNotes,
+      JSON.stringify(pol.approvedClassifications),
+      pol.isReviewedApproved ? 1 : 0,
+      pol.reviewedBy,
+      pol.reviewedAt,
+      pol.updatedAt
+    );
+  }
+
+  const upsertRoute = db.prepare(`
+    INSERT OR IGNORE INTO ai_feature_routes (
+      operation_type, preferred_provider_id, preferred_model_id,
+      allow_fallback, max_output_tokens, credit_cost, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const r of buildDefaultFeatureRoutes(now)) {
+    upsertRoute.run(
+      r.operationType,
+      r.preferredProviderId,
+      r.preferredModelId,
+      r.allowFallback ? 1 : 0,
+      r.maxOutputTokens,
+      r.creditCost,
+      r.updatedAt
+    );
   }
 
   // 3. Seed published CMS content blocks (editable from /management)

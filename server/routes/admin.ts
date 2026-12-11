@@ -15,6 +15,11 @@ import {
   refreshUsdToGhsRate,
   setEmergencyExchangeRateOverride,
 } from '../exchange.ts';
+import {buildNodeAiRuntimeEnv, createSqliteAiStore} from '../ai.ts';
+import {getAiControlCenterOverview} from '../ai/admin-analytics.ts';
+import {resetCircuitBreaker} from '../ai/circuit-breaker.ts';
+import {runProviderHealthCheckWithSelfHeal} from '../ai/health-tester.ts';
+import type {AiOperationType, AiProviderId, PrivacyClassification} from '../ai/types.ts';
 import type {AuthedRequest} from '../middleware.ts';
 import {requireAdminRole, requireAuth} from '../middleware.ts';
 import {
@@ -656,9 +661,14 @@ adminRouter.get('/ai-settings', (_req, res) => {
   res.json({
     ai_enabled: getSystemSetting('ai_enabled', true),
     ai_emergency_shutdown: getSystemSetting('ai_emergency_shutdown', false),
-    ai_mode: getSystemSetting('ai_mode', 'free_gemini_generic'),
+    ai_mode: getSystemSetting('ai_mode', 'multi_llm_free'),
     ai_model: getSystemSetting('ai_model', 'gemini-4-hydrogen'),
+    ai_free_only: getSystemSetting('ai_free_only', true),
+    ai_paid_fallback_enabled: getSystemSetting('ai_paid_fallback_enabled', false),
+    ai_monthly_paid_budget_usd: getSystemSetting('ai_monthly_paid_budget_usd', 0),
+    ai_daily_global_request_cap: getSystemSetting('ai_daily_global_request_cap', 5000),
     ai_daily_user_limit: getSystemSetting('ai_daily_user_limit', 25),
+    ai_trial_allowed: getSystemSetting('ai_trial_allowed', true),
     ai_credit_costs: getSystemSetting('ai_credit_costs', {}),
     ai_contextual_mode_enabled: getSystemSetting('ai_contextual_mode_enabled', false),
   });
@@ -670,7 +680,12 @@ adminRouter.patch('/ai-settings', (req: AuthedRequest, res) => {
     'ai_emergency_shutdown',
     'ai_mode',
     'ai_model',
+    'ai_free_only',
+    'ai_paid_fallback_enabled',
+    'ai_monthly_paid_budget_usd',
+    'ai_daily_global_request_cap',
     'ai_daily_user_limit',
+    'ai_trial_allowed',
     'ai_credit_costs',
   ];
   for (const k of allowedKeys) {
@@ -679,6 +694,354 @@ adminRouter.patch('/ai-settings', (req: AuthedRequest, res) => {
     }
   }
   writeAuditLog(req.user!.id, 'AI_SETTINGS_UPDATED', 'system_settings', 'ai', 'Admin configuration', req.body);
+  res.json({ok: true});
+});
+
+// Multi-LLM Super Admin AI Control Center
+adminRouter.get('/ai/overview', async (req, res) => {
+  const periodParam = String(req.query.period || 'daily');
+  const period =
+    periodParam === 'weekly' || periodParam === 'monthly' ? periodParam : 'daily';
+  const db = getDb();
+  const store = createSqliteAiStore(db);
+  const env = buildNodeAiRuntimeEnv();
+
+  const data = await getAiControlCenterOverview({
+    sql: {
+      async all<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
+        return db.prepare(sql).all(...(params as Array<string | number | null>)) as T[];
+      },
+      async first<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
+        return (db.prepare(sql).get(...(params as Array<string | number | null>)) as T) ?? null;
+      },
+    },
+    store,
+    env,
+    period,
+  });
+  res.json(data);
+});
+
+adminRouter.patch('/ai/providers/:id', async (req: AuthedRequest, res) => {
+  const providerId = req.params.id as AiProviderId;
+  const schema = z.object({
+    isEnabled: z.boolean().optional(),
+    routingPriority: z.number().int().min(1).max(99).optional(),
+    isFreeTierOnly: z.boolean().optional(),
+    allowPaidModels: z.boolean().optional(),
+    rateLimitRpm: z.number().int().min(1).max(10000).optional(),
+    rateLimitRpd: z.number().int().min(1).max(1000000).optional(),
+    tokenLimitTpm: z.number().int().min(100).max(10000000).optional(),
+    tokenLimitTpd: z.number().int().min(100).max(100000000).optional(),
+    dailyNeuronLimit: z.number().int().min(0).max(10000000).optional(),
+    monthlyBudgetUsd: z.number().min(0).max(10000).optional(),
+    maxAttempts: z.number().int().min(1).max(5).optional(),
+    timeoutMs: z.number().int().min(1000).max(30000).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+  const store = createSqliteAiStore();
+  const existing = await store.getProvider(providerId);
+  if (!existing) return res.status(404).json({error: 'PROVIDER_NOT_FOUND'});
+
+  await store.updateProvider(providerId, parsed.data);
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_PROVIDER_UPDATED',
+    targetType: 'ai_provider',
+    targetId: providerId,
+    reason: 'Admin provider configuration update',
+    changes: parsed.data,
+  });
+  writeAuditLog(req.user!.id, 'AI_PROVIDER_UPDATED', 'ai_providers', providerId, 'Admin update', parsed.data);
+  res.json({ok: true});
+});
+
+adminRouter.post('/ai/providers/:id/test', async (req: AuthedRequest, res) => {
+  const providerId = req.params.id as AiProviderId;
+  const store = createSqliteAiStore();
+  const env = buildNodeAiRuntimeEnv();
+  const provider = await store.getProvider(providerId);
+  if (!provider) return res.status(404).json({error: 'PROVIDER_NOT_FOUND'});
+
+  const result = await runProviderHealthCheckWithSelfHeal({providerId, store, env});
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_PROVIDER_TESTED',
+    targetType: 'ai_provider',
+    targetId: providerId,
+    reason: result.message,
+    changes: {
+      ok: result.ok,
+      latencyMs: result.latencyMs,
+      testedModelId: result.testedModelId ?? null,
+      disabledInaccessibleModels: result.disabledInaccessibleModels ?? [],
+    },
+  });
+  res.json(result);
+});
+
+adminRouter.post('/ai/providers/:id/reset-breaker', async (req: AuthedRequest, res) => {
+  const providerId = req.params.id as AiProviderId;
+  const store = createSqliteAiStore();
+  const breaker = await resetCircuitBreaker(store, providerId);
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_BREAKER_RESET',
+    targetType: 'ai_circuit_breaker',
+    targetId: providerId,
+    reason: 'Manual circuit breaker reset',
+    changes: {state: breaker.state},
+  });
+  res.json({ok: true, breaker});
+});
+
+adminRouter.post('/ai/models', async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    providerId: z.enum(['groq', 'gemini', 'cloudflare', 'openrouter', 'local']),
+    modelId: z.string().min(2).max(160),
+    displayName: z.string().min(2).max(160),
+    isFreeTier: z.boolean().default(true),
+    isCommercialUseAllowed: z.boolean().default(true),
+    supportsStructuredOutput: z.boolean().default(true),
+    supportsStreaming: z.boolean().default(true),
+    routingPriority: z.number().int().min(1).max(99).default(10),
+    maxOutputTokens: z.number().int().min(128).max(8192).default(1600),
+    rpmLimit: z.number().int().min(1).max(5000).default(20),
+    tpmLimit: z.number().int().min(500).max(5000000).default(30000),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+  const store = createSqliteAiStore();
+  const now = new Date().toISOString();
+  const id = generateId('mdl');
+  await store.upsertModel({
+    id,
+    providerId: parsed.data.providerId,
+    modelId: parsed.data.modelId.trim(),
+    displayName: parsed.data.displayName.trim(),
+    capabilities: ['chat', 'structured_output', 'streaming', 'planning', 'summarization'],
+    contextWindow: 65536,
+    maxInputTokens: 16384,
+    maxOutputTokens: parsed.data.maxOutputTokens,
+    supportsStructuredOutput: parsed.data.supportsStructuredOutput,
+    supportsStreaming: parsed.data.supportsStreaming,
+    isFreeTier: parsed.data.isFreeTier,
+    isCommercialUseAllowed: parsed.data.isCommercialUseAllowed,
+    privacyTier: 'restricted',
+    regionalAvailability: 'global',
+    rpmLimit: parsed.data.rpmLimit,
+    tpmLimit: parsed.data.tpmLimit,
+    estimatedInputCostPer1m: 0,
+    estimatedOutputCostPer1m: 0,
+    isEnabled: true,
+    routingPriority: parsed.data.routingPriority,
+    featureTags: ['chat'],
+    updatedAt: now,
+  });
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_MODEL_CREATED',
+    targetType: 'ai_model',
+    targetId: id,
+    reason: parsed.data.modelId,
+    changes: parsed.data,
+  });
+  res.status(201).json({ok: true, id});
+});
+
+adminRouter.patch('/ai/models/:id', async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    isEnabled: z.boolean().optional(),
+    routingPriority: z.number().int().min(1).max(99).optional(),
+    maxOutputTokens: z.number().int().min(128).max(8192).optional(),
+    rpmLimit: z.number().int().min(1).max(10000).optional(),
+    tpmLimit: z.number().int().min(500).max(10000000).optional(),
+    isFreeTier: z.boolean().optional(),
+    isCommercialUseAllowed: z.boolean().optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+  const store = createSqliteAiStore();
+  await store.updateModel(req.params.id, parsed.data);
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_MODEL_UPDATED',
+    targetType: 'ai_model',
+    targetId: req.params.id,
+    reason: 'Model registry update',
+    changes: parsed.data,
+  });
+  res.json({ok: true});
+});
+
+adminRouter.patch('/ai/privacy/:providerId', async (req: AuthedRequest, res) => {
+  const providerId = req.params.providerId as AiProviderId;
+  const schema = z.object({
+    commercialUsePermitted: z.boolean().optional(),
+    trainsOnData: z.boolean().optional(),
+    isReviewedApproved: z.boolean().optional(),
+    approvedClassifications: z
+      .array(
+        z.enum([
+          'generic_public',
+          'non_confidential',
+          'personal_productivity',
+          'confidential_business',
+          'private_academic',
+          'sensitive_personal',
+        ])
+      )
+      .optional(),
+    privacySettingsNotes: z.string().max(600).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+  const store = createSqliteAiStore();
+  const patch: Record<string, unknown> = {...parsed.data};
+  if (parsed.data.isReviewedApproved !== undefined) {
+    patch.reviewedBy = req.user!.email;
+    patch.reviewedAt = new Date().toISOString();
+  }
+  await store.updatePrivacyPolicy(
+    providerId,
+    patch as {
+      commercialUsePermitted?: boolean;
+      trainsOnData?: boolean;
+      isReviewedApproved?: boolean;
+      approvedClassifications?: PrivacyClassification[];
+      privacySettingsNotes?: string;
+      reviewedBy?: string;
+      reviewedAt?: string;
+    }
+  );
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_PRIVACY_POLICY_UPDATED',
+    targetType: 'ai_privacy_policy',
+    targetId: providerId,
+    reason: 'Admin privacy policy update',
+    changes: parsed.data,
+  });
+  res.json({ok: true});
+});
+
+adminRouter.patch('/ai/feature-routes/:operationType', async (req: AuthedRequest, res) => {
+  const op = req.params.operationType as AiOperationType;
+  const schema = z.object({
+    preferredProviderId: z
+      .enum(['groq', 'gemini', 'cloudflare', 'openrouter', 'local'])
+      .nullable()
+      .optional(),
+    preferredModelId: z.string().max(160).nullable().optional(),
+    allowFallback: z.boolean().optional(),
+    maxOutputTokens: z.number().int().min(128).max(8192).optional(),
+    creditCost: z.number().int().min(0).max(50).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+  const store = createSqliteAiStore();
+  const existing = await store.getFeatureRoute(op);
+  if (!existing) return res.status(404).json({error: 'ROUTE_NOT_FOUND'});
+
+  await store.upsertFeatureRoute({
+    operationType: op,
+    preferredProviderId:
+      parsed.data.preferredProviderId !== undefined
+        ? parsed.data.preferredProviderId
+        : existing.preferredProviderId,
+    preferredModelId:
+      parsed.data.preferredModelId !== undefined
+        ? parsed.data.preferredModelId
+        : existing.preferredModelId,
+    allowFallback: parsed.data.allowFallback ?? existing.allowFallback,
+    maxOutputTokens: parsed.data.maxOutputTokens ?? existing.maxOutputTokens,
+    creditCost: parsed.data.creditCost ?? existing.creditCost,
+    updatedAt: new Date().toISOString(),
+  });
+
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_FEATURE_ROUTE_UPDATED',
+    targetType: 'ai_feature_route',
+    targetId: op,
+    reason: 'Feature routing update',
+    changes: parsed.data,
+  });
+  res.json({ok: true});
+});
+
+adminRouter.post('/ai/emergency', async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    ai_enabled: z.boolean().optional(),
+    ai_emergency_shutdown: z.boolean().optional(),
+    ai_mode: z.enum(['multi_llm_free', 'offline_only']).optional(),
+    ai_free_only: z.boolean().optional(),
+    ai_paid_fallback_enabled: z.boolean().optional(),
+    ai_monthly_paid_budget_usd: z.number().min(0).max(10000).optional(),
+    ai_daily_global_request_cap: z.number().int().min(0).max(1000000).optional(),
+    ai_daily_user_limit: z.number().int().min(1).max(1000).optional(),
+    ai_trial_allowed: z.boolean().optional(),
+    reason: z.string().max(240).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+  const store = createSqliteAiStore();
+  const {reason = 'Emergency governance action', ...settings} = parsed.data;
+  for (const [k, v] of Object.entries(settings)) {
+    if (v !== undefined) {
+      setSystemSetting(k, v);
+    }
+  }
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_EMERGENCY_CONTROLS_UPDATED',
+    targetType: 'system_settings',
+    targetId: 'ai_emergency',
+    reason,
+    changes: settings,
+  });
+  writeAuditLog(req.user!.id, 'AI_EMERGENCY_CONTROLS_UPDATED', 'system_settings', 'ai', reason, settings);
+  res.json({ok: true});
+});
+
+adminRouter.post('/ai/credits/grant', async (req: AuthedRequest, res) => {
+  const schema = z.object({
+    userId: z.string().min(3).max(80),
+    bucket: z.enum(['monthly', 'promotional', 'purchased']).default('promotional'),
+    amount: z.number().int().min(1).max(5000),
+    expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+    reason: z.string().min(2).max(200).default('Admin AI credit allocation'),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+  const store = createSqliteAiStore();
+  const expiresAt = parsed.data.expiresInDays
+    ? new Date(Date.now() + parsed.data.expiresInDays * 86400_000).toISOString()
+    : null;
+  await store.grantCredits({
+    userId: parsed.data.userId,
+    bucket: parsed.data.bucket,
+    amount: parsed.data.amount,
+    operationId: generateId('admcred'),
+    operationType: `admin_grant_${parsed.data.bucket}`,
+    expiresAt,
+  });
+  await store.writeConfigAuditLog({
+    actorUserId: req.user!.id,
+    action: 'AI_CREDITS_GRANTED',
+    targetType: 'users',
+    targetId: parsed.data.userId,
+    reason: parsed.data.reason,
+    changes: {amount: parsed.data.amount, bucket: parsed.data.bucket},
+  });
   res.json({ok: true});
 });
 

@@ -35,6 +35,10 @@ interface DiagnosticsPayload {
   adminPasscodeConfigured?: boolean;
   sessionSecretConfigured: boolean;
   geminiApiKeyConfigured: boolean;
+  groqApiKeyConfigured?: boolean;
+  openrouterApiKeyConfigured?: boolean;
+  cloudflareAiAvailable?: boolean;
+  aiFreeOnly?: boolean;
   paystackConfigured: boolean;
   presentEnvKeys?: string[];
   checks: DiagnosticCheck[];
@@ -229,7 +233,13 @@ export const DiagnosticsPanel: React.FC = () => {
                 <div>GOOGLE_CLIENT_SECRET: {data.googleClientSecretConfigured ? 'Set' : 'Missing'}</div>
                 <div>ADMIN_PASSCODE: {data.adminPasscodeConfigured ? 'Synced' : 'Not set'}</div>
                 <div>SESSION_SECRET: {data.sessionSecretConfigured ? 'Set' : 'Fallback active'}</div>
+                <div>GROQ_API_KEY: {data.groqApiKeyConfigured ? 'Set' : 'Not set'}</div>
                 <div>GEMINI_API_KEY: {data.geminiApiKeyConfigured ? 'Set' : 'Not set'}</div>
+                <div>
+                  CLOUDFLARE_AI: {data.cloudflareAiAvailable ? 'Available' : 'Not configured'}
+                </div>
+                <div>OPENROUTER_API_KEY: {data.openrouterApiKeyConfigured ? 'Set' : 'Not set'}</div>
+                <div>AI_FREE_ONLY: {data.aiFreeOnly !== false ? 'Enforced' : 'Disabled'}</div>
                 <div>PAYSTACK keys: {data.paystackConfigured ? 'Set' : 'Not set'}</div>
               </div>
             </div>

@@ -245,8 +245,8 @@ export const LandingPage: React.FC = () => {
               },
               {
                 icon: Sparkles,
-                title: '05. Privacy-Guarded Intelligent Assistance',
-                desc: 'Deterministic rule-based daily insights run locally with zero credits. Optional Gemini planning frameworks enforce strict privacy controls on unpaid tiers.',
+                title: '05. Privacy-Guarded Multi-LLM Assistance',
+                desc: 'Deterministic rule-based daily insights run locally with zero credits. Optional multi-provider planning routes across Groq, Gemini, Cloudflare AI, and OpenRouter free tiers with strict privacy guardrails.',
               },
               {
                 icon: BarChart3,

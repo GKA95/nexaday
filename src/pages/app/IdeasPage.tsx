@@ -30,6 +30,9 @@ import {
 import {useAppStore} from '../../store/useAppStore';
 
 interface AiElaborationResponse {
+  providerId?: string;
+  model?: string;
+  disclosure?: string;
   creditsConsumed?: number;
   remainingCredits?: number;
   result: {
@@ -95,6 +98,7 @@ export const IdeasPage: React.FC = () => {
   const [stepInput, setStepInput] = useState('');
   const [elaborating, setElaborating] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiDisclosure, setAiDisclosure] = useState<string | null>(null);
   const [validationQuestions, setValidationQuestions] = useState<string[]>([]);
 
   const filtered = useMemo(() => {
@@ -115,6 +119,7 @@ export const IdeasPage: React.FC = () => {
   const openDrawer = (idea: IdeaRecord) => {
     setSelected(idea);
     setAiError(null);
+    setAiDisclosure(null);
     setValidationQuestions([]);
   };
 
@@ -170,12 +175,19 @@ export const IdeasPage: React.FC = () => {
       target.problemIdentified ? `. Problem: ${target.problemIdentified}` : ''
     }${target.proposedSolution ? `. Draft Solution: ${target.proposedSolution}` : ''}`.slice(0, 1150);
 
+    const operationId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `idea_${crypto.randomUUID()}`
+        : `idea_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
     try {
       const res = await apiFetch<AiElaborationResponse>('/api/ai/generate', {
         method: 'POST',
         body: JSON.stringify({
+          operationId,
           operationType: 'idea_development',
           genericTopic: promptBody,
+          privacyClassification: 'non_confidential',
         }),
       });
       const r = res.result || {};
@@ -187,6 +199,15 @@ export const IdeasPage: React.FC = () => {
           : target.implementationSteps;
       const questionsList = Array.isArray(r.validationQuestions) ? r.validationQuestions : [];
       setValidationQuestions(questionsList);
+      if (res.disclosure) {
+        setAiDisclosure(
+          `${res.disclosure}${
+            res.creditsConsumed !== undefined
+              ? ` · ${res.creditsConsumed} credit(s) used`
+              : ''
+          }`
+        );
+      }
 
       const questionsNote =
         questionsList.length > 0
@@ -532,6 +553,10 @@ export const IdeasPage: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {aiDisclosure && (
+              <div className="text-xs text-slate-500 tabular-nums">{aiDisclosure}</div>
+            )}
 
             {aiError && (
               <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-2">

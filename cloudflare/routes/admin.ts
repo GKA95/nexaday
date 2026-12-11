@@ -14,6 +14,15 @@ import {
   refreshUsdToGhsRate,
   setEmergencyExchangeRateOverride,
 } from '../lib/exchange.ts';
+import {buildWorkerAiRuntimeEnv, createD1AiStore} from '../lib/ai.ts';
+import {getAiControlCenterOverview} from '../../server/ai/admin-analytics.ts';
+import {resetCircuitBreaker} from '../../server/ai/circuit-breaker.ts';
+import {runProviderHealthCheckWithSelfHeal} from '../../server/ai/health-tester.ts';
+import type {
+  AiOperationType,
+  AiProviderId,
+  PrivacyClassification,
+} from '../../server/ai/types.ts';
 import {
   buildCookieHeader,
   checkRateLimit,
@@ -767,15 +776,25 @@ export async function handleProtectedAdminRoute(ctx: RequestContext): Promise<Re
       ai_emergency_shutdown,
       ai_mode,
       ai_model,
+      ai_free_only,
+      ai_paid_fallback_enabled,
+      ai_monthly_paid_budget_usd,
+      ai_daily_global_request_cap,
       ai_daily_user_limit,
+      ai_trial_allowed,
       ai_credit_costs,
       ai_contextual_mode_enabled,
     ] = await Promise.all([
       getSystemSetting(db, 'ai_enabled', true),
       getSystemSetting(db, 'ai_emergency_shutdown', false),
-      getSystemSetting(db, 'ai_mode', 'free_gemini_generic'),
+      getSystemSetting(db, 'ai_mode', 'multi_llm_free'),
       getSystemSetting(db, 'ai_model', 'gemini-4-hydrogen'),
+      getSystemSetting(db, 'ai_free_only', true),
+      getSystemSetting(db, 'ai_paid_fallback_enabled', false),
+      getSystemSetting(db, 'ai_monthly_paid_budget_usd', 0),
+      getSystemSetting(db, 'ai_daily_global_request_cap', 5000),
       getSystemSetting(db, 'ai_daily_user_limit', 25),
+      getSystemSetting(db, 'ai_trial_allowed', true),
       getSystemSetting(db, 'ai_credit_costs', {}),
       getSystemSetting(db, 'ai_contextual_mode_enabled', false),
     ]);
@@ -784,7 +803,12 @@ export async function handleProtectedAdminRoute(ctx: RequestContext): Promise<Re
       ai_emergency_shutdown,
       ai_mode,
       ai_model,
+      ai_free_only,
+      ai_paid_fallback_enabled,
+      ai_monthly_paid_budget_usd,
+      ai_daily_global_request_cap,
       ai_daily_user_limit,
+      ai_trial_allowed,
       ai_credit_costs,
       ai_contextual_mode_enabled,
     });
@@ -797,7 +821,12 @@ export async function handleProtectedAdminRoute(ctx: RequestContext): Promise<Re
       'ai_emergency_shutdown',
       'ai_mode',
       'ai_model',
+      'ai_free_only',
+      'ai_paid_fallback_enabled',
+      'ai_monthly_paid_budget_usd',
+      'ai_daily_global_request_cap',
       'ai_daily_user_limit',
+      'ai_trial_allowed',
       'ai_credit_costs',
     ];
     for (const k of allowedKeys) {
@@ -806,6 +835,370 @@ export async function handleProtectedAdminRoute(ctx: RequestContext): Promise<Re
       }
     }
     await writeAuditLog(db, adminUser.id, 'AI_SETTINGS_UPDATED', 'system_settings', 'ai', 'Admin configuration', body);
+    return jsonResponse({ok: true});
+  }
+
+  if (subPath === '/ai/overview' && method === 'GET') {
+    const periodParam = url.searchParams.get('period') || 'daily';
+    const period =
+      periodParam === 'weekly' || periodParam === 'monthly' ? periodParam : 'daily';
+    const store = createD1AiStore(db);
+    const runtimeEnv = buildWorkerAiRuntimeEnv(env);
+
+    const data = await getAiControlCenterOverview({
+      sql: {
+        async all<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
+          const res = await db.prepare(sql).bind(...params).all<T>();
+          return res.results;
+        },
+        async first<T = Record<string, unknown>>(sql: string, params: unknown[] = []) {
+          return (await db.prepare(sql).bind(...params).first<T>()) ?? null;
+        },
+      },
+      store,
+      env: runtimeEnv,
+      period,
+    });
+    return jsonResponse(data);
+  }
+
+  const aiProvMatch = subPath.match(/^\/ai\/providers\/([^/]+)$/);
+  if (aiProvMatch && method === 'PATCH') {
+    const providerId = decodeURIComponent(aiProvMatch[1]) as AiProviderId;
+    const schema = z.object({
+      isEnabled: z.boolean().optional(),
+      routingPriority: z.number().int().min(1).max(99).optional(),
+      isFreeTierOnly: z.boolean().optional(),
+      allowPaidModels: z.boolean().optional(),
+      rateLimitRpm: z.number().int().min(1).max(10000).optional(),
+      rateLimitRpd: z.number().int().min(1).max(1000000).optional(),
+      tokenLimitTpm: z.number().int().min(100).max(10000000).optional(),
+      tokenLimitTpd: z.number().int().min(100).max(100000000).optional(),
+      dailyNeuronLimit: z.number().int().min(0).max(10000000).optional(),
+      monthlyBudgetUsd: z.number().min(0).max(10000).optional(),
+      maxAttempts: z.number().int().min(1).max(5).optional(),
+      timeoutMs: z.number().int().min(1000).max(30000).optional(),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+
+    const store = createD1AiStore(db);
+    const existing = await store.getProvider(providerId);
+    if (!existing) return jsonResponse({error: 'PROVIDER_NOT_FOUND'}, 404);
+
+    await store.updateProvider(providerId, parsed.data);
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_PROVIDER_UPDATED',
+      targetType: 'ai_provider',
+      targetId: providerId,
+      reason: 'Admin provider configuration update',
+      changes: parsed.data,
+    });
+    await writeAuditLog(db, adminUser.id, 'AI_PROVIDER_UPDATED', 'ai_providers', providerId, 'Admin update', parsed.data);
+    return jsonResponse({ok: true});
+  }
+
+  const aiProvTestMatch = subPath.match(/^\/ai\/providers\/([^/]+)\/test$/);
+  if (aiProvTestMatch && method === 'POST') {
+    const providerId = decodeURIComponent(aiProvTestMatch[1]) as AiProviderId;
+    const store = createD1AiStore(db);
+    const runtimeEnv = buildWorkerAiRuntimeEnv(env);
+    const provider = await store.getProvider(providerId);
+    if (!provider) return jsonResponse({error: 'PROVIDER_NOT_FOUND'}, 404);
+
+    const result = await runProviderHealthCheckWithSelfHeal({
+      providerId,
+      store,
+      env: runtimeEnv,
+    });
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_PROVIDER_TESTED',
+      targetType: 'ai_provider',
+      targetId: providerId,
+      reason: result.message,
+      changes: {
+        ok: result.ok,
+        latencyMs: result.latencyMs,
+        testedModelId: result.testedModelId ?? null,
+        disabledInaccessibleModels: result.disabledInaccessibleModels ?? [],
+      },
+    });
+    return jsonResponse(result);
+  }
+
+  const aiBreakerResetMatch = subPath.match(/^\/ai\/providers\/([^/]+)\/reset-breaker$/);
+  if (aiBreakerResetMatch && method === 'POST') {
+    const providerId = decodeURIComponent(aiBreakerResetMatch[1]) as AiProviderId;
+    const store = createD1AiStore(db);
+    const breaker = await resetCircuitBreaker(store, providerId);
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_BREAKER_RESET',
+      targetType: 'ai_circuit_breaker',
+      targetId: providerId,
+      reason: 'Manual circuit breaker reset',
+      changes: {state: breaker.state},
+    });
+    return jsonResponse({ok: true, breaker});
+  }
+
+  if (subPath === '/ai/models' && method === 'POST') {
+    const schema = z.object({
+      providerId: z.enum(['groq', 'gemini', 'cloudflare', 'openrouter', 'local']),
+      modelId: z.string().min(2).max(160),
+      displayName: z.string().min(2).max(160),
+      isFreeTier: z.boolean().default(true),
+      isCommercialUseAllowed: z.boolean().default(true),
+      supportsStructuredOutput: z.boolean().default(true),
+      supportsStreaming: z.boolean().default(true),
+      routingPriority: z.number().int().min(1).max(99).default(10),
+      maxOutputTokens: z.number().int().min(128).max(8192).default(1600),
+      rpmLimit: z.number().int().min(1).max(5000).default(20),
+      tpmLimit: z.number().int().min(500).max(5000000).default(30000),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+
+    const store = createD1AiStore(db);
+    const now = new Date().toISOString();
+    const id = generateId('mdl');
+    await store.upsertModel({
+      id,
+      providerId: parsed.data.providerId,
+      modelId: parsed.data.modelId.trim(),
+      displayName: parsed.data.displayName.trim(),
+      capabilities: ['chat', 'structured_output', 'streaming', 'planning', 'summarization'],
+      contextWindow: 65536,
+      maxInputTokens: 16384,
+      maxOutputTokens: parsed.data.maxOutputTokens,
+      supportsStructuredOutput: parsed.data.supportsStructuredOutput,
+      supportsStreaming: parsed.data.supportsStreaming,
+      isFreeTier: parsed.data.isFreeTier,
+      isCommercialUseAllowed: parsed.data.isCommercialUseAllowed,
+      privacyTier: 'restricted',
+      regionalAvailability: 'global',
+      rpmLimit: parsed.data.rpmLimit,
+      tpmLimit: parsed.data.tpmLimit,
+      estimatedInputCostPer1m: 0,
+      estimatedOutputCostPer1m: 0,
+      isEnabled: true,
+      routingPriority: parsed.data.routingPriority,
+      featureTags: ['chat'],
+      updatedAt: now,
+    });
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_MODEL_CREATED',
+      targetType: 'ai_model',
+      targetId: id,
+      reason: parsed.data.modelId,
+      changes: parsed.data,
+    });
+    return jsonResponse({ok: true, id}, 201);
+  }
+
+  const aiModelMatch = subPath.match(/^\/ai\/models\/([^/]+)$/);
+  if (aiModelMatch && method === 'PATCH') {
+    const modelId = decodeURIComponent(aiModelMatch[1]);
+    const schema = z.object({
+      isEnabled: z.boolean().optional(),
+      routingPriority: z.number().int().min(1).max(99).optional(),
+      maxOutputTokens: z.number().int().min(128).max(8192).optional(),
+      rpmLimit: z.number().int().min(1).max(10000).optional(),
+      tpmLimit: z.number().int().min(500).max(10000000).optional(),
+      isFreeTier: z.boolean().optional(),
+      isCommercialUseAllowed: z.boolean().optional(),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'});
+
+    const store = createD1AiStore(db);
+    await store.updateModel(modelId, parsed.data);
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_MODEL_UPDATED',
+      targetType: 'ai_model',
+      targetId: modelId,
+      reason: 'Model registry update',
+      changes: parsed.data,
+    });
+    return jsonResponse({ok: true});
+  }
+
+  const aiPrivMatch = subPath.match(/^\/ai\/privacy\/([^/]+)$/);
+  if (aiPrivMatch && method === 'PATCH') {
+    const providerId = decodeURIComponent(aiPrivMatch[1]) as AiProviderId;
+    const schema = z.object({
+      commercialUsePermitted: z.boolean().optional(),
+      trainsOnData: z.boolean().optional(),
+      isReviewedApproved: z.boolean().optional(),
+      approvedClassifications: z
+        .array(
+          z.enum([
+            'generic_public',
+            'non_confidential',
+            'personal_productivity',
+            'confidential_business',
+            'private_academic',
+            'sensitive_personal',
+          ])
+        )
+        .optional(),
+      privacySettingsNotes: z.string().max(600).optional(),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+
+    const store = createD1AiStore(db);
+    const patch: Record<string, unknown> = {...parsed.data};
+    if (parsed.data.isReviewedApproved !== undefined) {
+      patch.reviewedBy = adminUser.email;
+      patch.reviewedAt = new Date().toISOString();
+    }
+    await store.updatePrivacyPolicy(
+      providerId,
+      patch as {
+        commercialUsePermitted?: boolean;
+        trainsOnData?: boolean;
+        isReviewedApproved?: boolean;
+        approvedClassifications?: PrivacyClassification[];
+        privacySettingsNotes?: string;
+        reviewedBy?: string;
+        reviewedAt?: string;
+      }
+    );
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_PRIVACY_POLICY_UPDATED',
+      targetType: 'ai_privacy_policy',
+      targetId: providerId,
+      reason: 'Admin privacy policy update',
+      changes: parsed.data,
+    });
+    return jsonResponse({ok: true});
+  }
+
+  const aiRouteMatch = subPath.match(/^\/ai\/feature-routes\/([^/]+)$/);
+  if (aiRouteMatch && method === 'PATCH') {
+    const op = decodeURIComponent(aiRouteMatch[1]) as AiOperationType;
+    const schema = z.object({
+      preferredProviderId: z
+        .enum(['groq', 'gemini', 'cloudflare', 'openrouter', 'local'])
+        .nullable()
+        .optional(),
+      preferredModelId: z.string().max(160).nullable().optional(),
+      allowFallback: z.boolean().optional(),
+      maxOutputTokens: z.number().int().min(128).max(8192).optional(),
+      creditCost: z.number().int().min(0).max(50).optional(),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+
+    const store = createD1AiStore(db);
+    const existing = await store.getFeatureRoute(op);
+    if (!existing) return jsonResponse({error: 'ROUTE_NOT_FOUND'}, 404);
+
+    await store.upsertFeatureRoute({
+      operationType: op,
+      preferredProviderId:
+        parsed.data.preferredProviderId !== undefined
+          ? parsed.data.preferredProviderId
+          : existing.preferredProviderId,
+      preferredModelId:
+        parsed.data.preferredModelId !== undefined
+          ? parsed.data.preferredModelId
+          : existing.preferredModelId,
+      allowFallback: parsed.data.allowFallback ?? existing.allowFallback,
+      maxOutputTokens: parsed.data.maxOutputTokens ?? existing.maxOutputTokens,
+      creditCost: parsed.data.creditCost ?? existing.creditCost,
+      updatedAt: new Date().toISOString(),
+    });
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_FEATURE_ROUTE_UPDATED',
+      targetType: 'ai_feature_route',
+      targetId: op,
+      reason: 'Feature routing update',
+      changes: parsed.data,
+    });
+    return jsonResponse({ok: true});
+  }
+
+  if (subPath === '/ai/emergency' && method === 'POST') {
+    const schema = z.object({
+      ai_enabled: z.boolean().optional(),
+      ai_emergency_shutdown: z.boolean().optional(),
+      ai_mode: z.enum(['multi_llm_free', 'offline_only']).optional(),
+      ai_free_only: z.boolean().optional(),
+      ai_paid_fallback_enabled: z.boolean().optional(),
+      ai_monthly_paid_budget_usd: z.number().min(0).max(10000).optional(),
+      ai_daily_global_request_cap: z.number().int().min(0).max(1000000).optional(),
+      ai_daily_user_limit: z.number().int().min(1).max(1000).optional(),
+      ai_trial_allowed: z.boolean().optional(),
+      reason: z.string().max(240).optional(),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+
+    const store = createD1AiStore(db);
+    const {reason = 'Emergency governance action', ...settings} = parsed.data;
+    for (const [k, v] of Object.entries(settings)) {
+      if (v !== undefined) {
+        await setSystemSetting(db, k, v);
+      }
+    }
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_EMERGENCY_CONTROLS_UPDATED',
+      targetType: 'system_settings',
+      targetId: 'ai_emergency',
+      reason,
+      changes: settings,
+    });
+    await writeAuditLog(db, adminUser.id, 'AI_EMERGENCY_CONTROLS_UPDATED', 'system_settings', 'ai', reason, settings);
+    return jsonResponse({ok: true});
+  }
+
+  if (subPath === '/ai/credits/grant' && method === 'POST') {
+    const schema = z.object({
+      userId: z.string().min(3).max(80),
+      bucket: z.enum(['monthly', 'promotional', 'purchased']).default('promotional'),
+      amount: z.number().int().min(1).max(5000),
+      expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+      reason: z.string().min(2).max(200).default('Admin AI credit allocation'),
+    });
+    const body = await readJsonBody(request);
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+
+    const store = createD1AiStore(db);
+    const expiresAt = parsed.data.expiresInDays
+      ? new Date(Date.now() + parsed.data.expiresInDays * 86400_000).toISOString()
+      : null;
+    await store.grantCredits({
+      userId: parsed.data.userId,
+      bucket: parsed.data.bucket,
+      amount: parsed.data.amount,
+      operationId: generateId('admcred'),
+      operationType: `admin_grant_${parsed.data.bucket}`,
+      expiresAt,
+    });
+    await store.writeConfigAuditLog({
+      actorUserId: adminUser.id,
+      action: 'AI_CREDITS_GRANTED',
+      targetType: 'users',
+      targetId: parsed.data.userId,
+      reason: parsed.data.reason,
+      changes: {amount: parsed.data.amount, bucket: parsed.data.bucket},
+    });
     return jsonResponse({ok: true});
   }
 

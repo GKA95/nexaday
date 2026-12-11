@@ -1,7 +1,217 @@
 import type {D1Database, Env} from '../types.ts';
 import {generateId} from './security.ts';
+import {
+  buildDefaultFeatureRoutes,
+  buildDefaultModels,
+  buildDefaultPrivacyPolicies,
+  buildDefaultProviders,
+} from '../../server/ai/seed-defaults.ts';
 
 let seededInIsolate = false;
+
+const MULTI_LLM_D1_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS ai_providers (
+    id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    routing_priority INTEGER NOT NULL,
+    is_free_tier_only INTEGER NOT NULL DEFAULT 1,
+    allow_paid_models INTEGER NOT NULL DEFAULT 0,
+    health_status TEXT NOT NULL DEFAULT 'available',
+    last_health_at TEXT,
+    last_error_category TEXT,
+    last_error_message TEXT,
+    rate_limit_rpm INTEGER NOT NULL DEFAULT 30,
+    rate_limit_rpd INTEGER NOT NULL DEFAULT 1000,
+    token_limit_tpm INTEGER NOT NULL DEFAULT 60000,
+    token_limit_tpd INTEGER NOT NULL DEFAULT 500000,
+    daily_neuron_limit INTEGER NOT NULL DEFAULT 10000,
+    monthly_budget_usd REAL NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 2,
+    timeout_ms INTEGER NOT NULL DEFAULT 15000,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_models (
+    id TEXT PRIMARY KEY,
+    provider_id TEXT NOT NULL REFERENCES ai_providers(id) ON DELETE CASCADE,
+    model_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    capabilities_json TEXT NOT NULL DEFAULT '[]',
+    context_window INTEGER NOT NULL DEFAULT 32768,
+    max_input_tokens INTEGER NOT NULL DEFAULT 16384,
+    max_output_tokens INTEGER NOT NULL DEFAULT 2048,
+    supports_structured_output INTEGER NOT NULL DEFAULT 1,
+    supports_streaming INTEGER NOT NULL DEFAULT 1,
+    is_free_tier INTEGER NOT NULL DEFAULT 1,
+    is_commercial_use_allowed INTEGER NOT NULL DEFAULT 1,
+    privacy_tier TEXT NOT NULL DEFAULT 'restricted',
+    regional_availability TEXT NOT NULL DEFAULT 'global',
+    rpm_limit INTEGER NOT NULL DEFAULT 30,
+    tpm_limit INTEGER NOT NULL DEFAULT 60000,
+    estimated_input_cost_per_1m REAL NOT NULL DEFAULT 0,
+    estimated_output_cost_per_1m REAL NOT NULL DEFAULT 0,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    routing_priority INTEGER NOT NULL DEFAULT 10,
+    feature_tags_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_provider_privacy_policies (
+    provider_id TEXT PRIMARY KEY REFERENCES ai_providers(id) ON DELETE CASCADE,
+    terms_summary TEXT NOT NULL,
+    commercial_use_permitted INTEGER NOT NULL DEFAULT 1,
+    data_retention_policy TEXT NOT NULL,
+    trains_on_data INTEGER NOT NULL DEFAULT 0,
+    regional_restrictions TEXT NOT NULL DEFAULT 'Standard global access',
+    age_restriction_min INTEGER NOT NULL DEFAULT 13,
+    privacy_settings_notes TEXT NOT NULL DEFAULT '',
+    approved_classifications_json TEXT NOT NULL DEFAULT '["generic_public","non_confidential"]',
+    is_reviewed_approved INTEGER NOT NULL DEFAULT 0,
+    reviewed_by TEXT,
+    reviewed_at TEXT,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_circuit_breakers (
+    provider_id TEXT PRIMARY KEY REFERENCES ai_providers(id) ON DELETE CASCADE,
+    state TEXT NOT NULL DEFAULT 'closed',
+    failure_count INTEGER NOT NULL DEFAULT 0,
+    consecutive_successes INTEGER NOT NULL DEFAULT 0,
+    last_failure_at TEXT,
+    open_until TEXT,
+    retry_after_until TEXT,
+    last_error_category TEXT,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_quota_usage (
+    id TEXT PRIMARY KEY,
+    provider_id TEXT NOT NULL REFERENCES ai_providers(id) ON DELETE CASCADE,
+    window_type TEXT NOT NULL,
+    window_key TEXT NOT NULL,
+    request_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    neurons_used INTEGER NOT NULL DEFAULT 0,
+    estimated_cost_usd REAL NOT NULL DEFAULT 0,
+    is_estimated INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_quota_unique ON ai_quota_usage(provider_id, window_type, window_key)`,
+  `CREATE TABLE IF NOT EXISTS ai_feature_routes (
+    operation_type TEXT PRIMARY KEY,
+    preferred_provider_id TEXT,
+    preferred_model_id TEXT,
+    allow_fallback INTEGER NOT NULL DEFAULT 1,
+    max_output_tokens INTEGER NOT NULL DEFAULT 1400,
+    credit_cost INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_requests (
+    id TEXT PRIMARY KEY,
+    operation_id TEXT NOT NULL UNIQUE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    subscription_tier TEXT NOT NULL,
+    feature TEXT NOT NULL,
+    privacy_classification TEXT NOT NULL,
+    selected_provider_id TEXT,
+    selected_model_id TEXT,
+    status TEXT NOT NULL,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    fallback_count INTEGER NOT NULL DEFAULT 0,
+    credits_reserved INTEGER NOT NULL DEFAULT 0,
+    credits_charged INTEGER NOT NULL DEFAULT 0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    error_category TEXT,
+    cached_hit INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_request_attempts (
+    id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL REFERENCES ai_requests(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    feature TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    attempt_number INTEGER NOT NULL,
+    started_at TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    neurons_used INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    error_category TEXT,
+    error_summary TEXT,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    estimated_cost_usd REAL NOT NULL DEFAULT 0,
+    fallback_reason TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_fallback_events (
+    id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL REFERENCES ai_requests(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    feature TEXT NOT NULL,
+    from_provider_id TEXT NOT NULL,
+    to_provider_id TEXT NOT NULL,
+    reason_category TEXT NOT NULL,
+    reason_summary TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_conversations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT 'New Conversation',
+    operation_type TEXT NOT NULL DEFAULT 'chat',
+    allow_workspace_context INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_conversation_messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES ai_conversations(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    operation_type TEXT NOT NULL DEFAULT 'chat',
+    provider_id TEXT,
+    model_id TEXT,
+    credits_used INTEGER NOT NULL DEFAULT 0,
+    is_local_fallback INTEGER NOT NULL DEFAULT 0,
+    structured_json TEXT,
+    privacy_classification TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_response_cache (
+    cache_key TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    operation_type TEXT NOT NULL,
+    privacy_classification TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_config_audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_user_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    changes_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_models_provider ON ai_models(provider_id, is_enabled, routing_priority)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_requests_user ON ai_requests(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_requests_feature ON ai_requests(feature, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_attempts_req ON ai_request_attempts(request_id, attempt_number)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_attempts_provider ON ai_request_attempts(provider_id, started_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_fallback_created ON ai_fallback_events(created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_conv_user ON ai_conversations(user_id, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_conversation_messages(conversation_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ai_cache_exp ON ai_response_cache(expires_at)`,
+];
 
 const D1_SCHEMA_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -479,7 +689,14 @@ async function ensureD1Schema(db: D1Database): Promise<void> {
     .first<{name: string}>();
   if (!check?.name) {
     await db.batch(D1_SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+    await db.batch(MULTI_LLM_D1_STATEMENTS.map((sql) => db.prepare(sql)));
     return;
+  }
+  const aiCheck = await db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_providers'")
+    .first<{name: string}>();
+  if (!aiCheck?.name) {
+    await db.batch(MULTI_LLM_D1_STATEMENTS.map((sql) => db.prepare(sql)));
   }
   try {
     await db.prepare('SELECT password_hash FROM users LIMIT 1').first();
@@ -586,10 +803,15 @@ export async function ensureD1Seeded(db: D1Database, env: Env): Promise<void> {
   }
 
   const defaultSettings: Record<string, unknown> = {
-    ai_mode: env.AI_MODE || 'free_gemini_generic',
+    ai_mode: env.AI_MODE || 'multi_llm_free',
     ai_enabled: true,
     ai_emergency_shutdown: false,
     ai_model: env.GEMINI_MODEL || 'gemini-4-hydrogen',
+    ai_free_only: (env.AI_FREE_ONLY ?? 'true') !== 'false',
+    ai_paid_fallback_enabled: (env.AI_PAID_FALLBACK_ENABLED ?? 'false') === 'true',
+    ai_monthly_paid_budget_usd: Number(env.AI_MONTHLY_PAID_BUDGET_USD ?? 0),
+    ai_daily_global_request_cap: 5000,
+    ai_trial_allowed: true,
     ai_billable_enabled: false,
     ai_contextual_mode_enabled: false,
     ai_daily_user_limit: 25,
@@ -602,6 +824,9 @@ export async function ensureD1Seeded(db: D1Database, env: Env): Promise<void> {
       project_roadmap: 3,
       research_assistance: 5,
       business_analysis: 5,
+      goal_development: 2,
+      habit_recommendations: 1,
+      productivity_summary: 1,
     },
     trial_duration_hours: Number(env.TRIAL_DURATION_HOURS || 168),
     max_exchange_rate_age_hours: Number(env.MAX_EXCHANGE_RATE_AGE_HOURS || 48),
@@ -624,6 +849,185 @@ export async function ensureD1Seeded(db: D1Database, env: Env): Promise<void> {
         db.prepare(stmtSql).bind(k, JSON.stringify(v), now)
       )
     );
+  }
+
+  const aiProvidersCount = await db
+    .prepare('SELECT COUNT(*) as cnt FROM ai_providers')
+    .first<{cnt: number}>();
+  if (!aiProvidersCount || aiProvidersCount.cnt === 0) {
+    const provSql = `
+      INSERT OR IGNORE INTO ai_providers (
+        id, display_name, is_enabled, routing_priority, is_free_tier_only, allow_paid_models,
+        health_status, last_health_at, last_error_category, last_error_message,
+        rate_limit_rpm, rate_limit_rpd, token_limit_tpm, token_limit_tpd,
+        daily_neuron_limit, monthly_budget_usd, max_attempts, timeout_ms, config_json, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+    const breakerSql = `
+      INSERT OR IGNORE INTO ai_circuit_breakers (
+        provider_id, state, failure_count, consecutive_successes,
+        last_failure_at, open_until, retry_after_until, last_error_category, updated_at
+      ) VALUES (?, 'closed', 0, 0, NULL, NULL, NULL, NULL, ?)
+    `;
+    const modelSql = `
+      INSERT OR IGNORE INTO ai_models (
+        id, provider_id, model_id, display_name, capabilities_json,
+        context_window, max_input_tokens, max_output_tokens,
+        supports_structured_output, supports_streaming, is_free_tier,
+        is_commercial_use_allowed, privacy_tier, regional_availability,
+        rpm_limit, tpm_limit, estimated_input_cost_per_1m, estimated_output_cost_per_1m,
+        is_enabled, routing_priority, feature_tags_json, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+    const privSql = `
+      INSERT OR IGNORE INTO ai_provider_privacy_policies (
+        provider_id, terms_summary, commercial_use_permitted, data_retention_policy,
+        trains_on_data, regional_restrictions, age_restriction_min, privacy_settings_notes,
+        approved_classifications_json, is_reviewed_approved, reviewed_by, reviewed_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `;
+    const routeSql = `
+      INSERT OR IGNORE INTO ai_feature_routes (
+        operation_type, preferred_provider_id, preferred_model_id,
+        allow_fallback, max_output_tokens, credit_cost, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `;
+
+    const stmts = [
+      ...buildDefaultProviders(now).map((p) =>
+        db
+          .prepare(provSql)
+          .bind(
+            p.id,
+            p.displayName,
+            p.isEnabled ? 1 : 0,
+            p.routingPriority,
+            p.isFreeTierOnly ? 1 : 0,
+            p.allowPaidModels ? 1 : 0,
+            p.healthStatus,
+            p.lastHealthAt,
+            p.lastErrorCategory,
+            p.lastErrorMessage,
+            p.rateLimitRpm,
+            p.rateLimitRpd,
+            p.tokenLimitTpm,
+            p.tokenLimitTpd,
+            p.dailyNeuronLimit,
+            p.monthlyBudgetUsd,
+            p.maxAttempts,
+            p.timeoutMs,
+            JSON.stringify(p.configJson),
+            p.updatedAt
+          )
+      ),
+      ...buildDefaultProviders(now).map((p) => db.prepare(breakerSql).bind(p.id, now)),
+      ...buildDefaultModels(now).map((m) =>
+        db
+          .prepare(modelSql)
+          .bind(
+            m.id,
+            m.providerId,
+            m.modelId,
+            m.displayName,
+            JSON.stringify(m.capabilities),
+            m.contextWindow,
+            m.maxInputTokens,
+            m.maxOutputTokens,
+            m.supportsStructuredOutput ? 1 : 0,
+            m.supportsStreaming ? 1 : 0,
+            m.isFreeTier ? 1 : 0,
+            m.isCommercialUseAllowed ? 1 : 0,
+            m.privacyTier,
+            m.regionalAvailability,
+            m.rpmLimit,
+            m.tpmLimit,
+            m.estimatedInputCostPer1m,
+            m.estimatedOutputCostPer1m,
+            m.isEnabled ? 1 : 0,
+            m.routingPriority,
+            JSON.stringify(m.featureTags),
+            m.updatedAt
+          )
+      ),
+      ...buildDefaultPrivacyPolicies(now).map((pol) =>
+        db
+          .prepare(privSql)
+          .bind(
+            pol.providerId,
+            pol.termsSummary,
+            pol.commercialUsePermitted ? 1 : 0,
+            pol.dataRetentionPolicy,
+            pol.trainsOnData ? 1 : 0,
+            pol.regionalRestrictions,
+            pol.ageRestrictionMin,
+            pol.privacySettingsNotes,
+            JSON.stringify(pol.approvedClassifications),
+            pol.isReviewedApproved ? 1 : 0,
+            pol.reviewedBy,
+            pol.reviewedAt,
+            pol.updatedAt
+          )
+      ),
+      ...buildDefaultFeatureRoutes(now).map((r) =>
+        db
+          .prepare(routeSql)
+          .bind(
+            r.operationType,
+            r.preferredProviderId,
+            r.preferredModelId,
+            r.allowFallback ? 1 : 0,
+            r.maxOutputTokens,
+            r.creditCost,
+            r.updatedAt
+          )
+      ),
+    ];
+    await db.batch(stmts);
+  } else {
+    const modelCheck = await db.prepare('SELECT COUNT(*) as cnt FROM ai_models').first<{cnt: number}>();
+    const defaults = buildDefaultModels(now);
+    if (!modelCheck || modelCheck.cnt < defaults.length) {
+      const modelSql = `
+        INSERT OR IGNORE INTO ai_models (
+          id, provider_id, model_id, display_name, capabilities_json,
+          context_window, max_input_tokens, max_output_tokens,
+          supports_structured_output, supports_streaming, is_free_tier,
+          is_commercial_use_allowed, privacy_tier, regional_availability,
+          rpm_limit, tpm_limit, estimated_input_cost_per_1m, estimated_output_cost_per_1m,
+          is_enabled, routing_priority, feature_tags_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `;
+      await db.batch(
+        defaults.map((m) =>
+          db
+            .prepare(modelSql)
+            .bind(
+              m.id,
+              m.providerId,
+              m.modelId,
+              m.displayName,
+              JSON.stringify(m.capabilities),
+              m.contextWindow,
+              m.maxInputTokens,
+              m.maxOutputTokens,
+              m.supportsStructuredOutput ? 1 : 0,
+              m.supportsStreaming ? 1 : 0,
+              m.isFreeTier ? 1 : 0,
+              m.isCommercialUseAllowed ? 1 : 0,
+              m.privacyTier,
+              m.regionalAvailability,
+              m.rpmLimit,
+              m.tpmLimit,
+              m.estimatedInputCostPer1m,
+              m.estimatedOutputCostPer1m,
+              m.isEnabled ? 1 : 0,
+              m.routingPriority,
+              JSON.stringify(m.featureTags),
+              m.updatedAt
+            )
+        )
+      );
+    }
   }
 
   const cmsCheck = await db.prepare('SELECT COUNT(*) as cnt FROM cms_content').first<{cnt: number}>();

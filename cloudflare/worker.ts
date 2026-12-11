@@ -28,7 +28,16 @@ import {
   PUBLIC_PAGE_HTML,
 } from '../shared/discovery.ts';
 import {calculateGhsFromUsdCents} from '../shared/types.ts';
-import {executeControlledGeminiOperation, runLocalRuleBasedAnalysis} from './lib/ai.ts';
+import {
+  buildWorkerAiRuntimeEnv,
+  createD1AiStore,
+  executeMultiLlmOperation,
+  runLocalRuleBasedAnalysis,
+  streamAiGateway,
+} from './lib/ai.ts';
+import {DEFAULT_ADAPTERS} from '../server/ai/gateway.ts';
+import {getProviderStatusSnapshot} from '../server/ai/provider-registry.ts';
+import {NormalizedAiError, type AiOperationType, type AiUserContext} from '../server/ai/types.ts';
 import {
   createPaymentQuotation,
   initializePaystackOrder,
@@ -677,6 +686,10 @@ export default {
           adminPasscodeConfigured: Boolean(cleanSecretValue(env.ADMIN_PASSCODE)),
           sessionSecretConfigured: (env.SESSION_SECRET?.trim().length ?? 0) >= 16,
           geminiApiKeyConfigured: Boolean(cleanSecretValue(env.GEMINI_API_KEY)),
+          groqApiKeyConfigured: Boolean(cleanSecretValue(env.GROQ_API_KEY)),
+          openrouterApiKeyConfigured: Boolean(cleanSecretValue(env.OPENROUTER_API_KEY)),
+          cloudflareAiAvailable: Boolean(env.AI && typeof env.AI.run === 'function'),
+          aiFreeOnly: (env.AI_FREE_ONLY ?? 'true') !== 'false',
           paystackConfigured: Boolean(
             cleanSecretValue(env.PAYSTACK_SECRET_KEY) && cleanSecretValue(env.PAYSTACK_PUBLIC_KEY)
           ),
@@ -1419,43 +1432,313 @@ export default {
         return jsonResponse(insights);
       }
 
+      if (pathname === '/api/ai/status' && method === 'GET') {
+        const store = createD1AiStore(db);
+        const runtimeEnv = buildWorkerAiRuntimeEnv(env);
+        const [
+          providers,
+          featureRoutes,
+          creditBalance,
+          aiEnabled,
+          emergencyShutdown,
+          aiMode,
+          aiFreeOnly,
+          trialAllowed,
+        ] = await Promise.all([
+          getProviderStatusSnapshot({store, adapters: DEFAULT_ADAPTERS, env: runtimeEnv}),
+          store.listFeatureRoutes(),
+          store.getCreditBalance(ctx.user!.id),
+          store.getSystemSetting('ai_enabled', true),
+          store.getSystemSetting('ai_emergency_shutdown', false),
+          store.getSystemSetting('ai_mode', 'multi_llm_free'),
+          store.getSystemSetting('ai_free_only', true),
+          store.getSystemSetting('ai_trial_allowed', true),
+        ]);
+
+        return jsonResponse({
+          aiEnabled: Boolean(aiEnabled) && !Boolean(emergencyShutdown),
+          emergencyShutdown: Boolean(emergencyShutdown),
+          aiMode,
+          aiFreeOnly: Boolean(aiFreeOnly),
+          trialAllowed: Boolean(trialAllowed),
+          creditBalance,
+          ageVerifiedForAi: ctx.user!.age_verified_for_ai === 1,
+          aiConsentGranted: ctx.user!.ai_consent_granted === 1,
+          featureRoutes,
+          providers: providers.map((p) => ({
+            id: p.id,
+            displayName: p.displayName,
+            isEnabled: p.isEnabled,
+            isConfigured: p.isConfigured,
+            effectiveStatus: p.effectiveStatus,
+            routingPriority: p.routingPriority,
+            privacyApprovedForPersonal: Boolean(
+              p.privacyPolicy?.isReviewedApproved &&
+                p.privacyPolicy.approvedClassifications.includes('personal_productivity')
+            ),
+          })),
+        });
+      }
+
+      if (pathname === '/api/ai/privacy-consent' && method === 'POST') {
+        const schema = z.object({
+          aiConsentGranted: z.boolean().optional(),
+          ageVerifiedForAi: z.boolean().optional(),
+        });
+        const body = await readJsonBody(request);
+        const parsed = schema.safeParse(body);
+        if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+        const nextConsent =
+          parsed.data.aiConsentGranted !== undefined
+            ? parsed.data.aiConsentGranted
+              ? 1
+              : 0
+            : ctx.user!.ai_consent_granted;
+        const nextAge =
+          parsed.data.ageVerifiedForAi !== undefined
+            ? parsed.data.ageVerifiedForAi
+              ? 1
+              : 0
+            : ctx.user!.age_verified_for_ai;
+
+        await db
+          .prepare(
+            'UPDATE users SET ai_consent_granted = ?, age_verified_for_ai = ?, updated_at = ? WHERE id = ?'
+          )
+          .bind(nextConsent, nextAge, new Date().toISOString(), ctx.user!.id)
+          .run();
+
+        return jsonResponse({
+          ok: true,
+          aiConsentGranted: nextConsent === 1,
+          ageVerifiedForAi: nextAge === 1,
+        });
+      }
+
+      const aiOpEnum = z.enum([
+        'chat',
+        'task_breakdown',
+        'daily_schedule',
+        'idea_development',
+        'weekly_review',
+        'project_roadmap',
+        'research_assistance',
+        'business_analysis',
+        'goal_development',
+        'habit_recommendations',
+        'productivity_summary',
+      ]);
+
+      const aiPrivacyEnum = z.enum([
+        'generic_public',
+        'non_confidential',
+        'personal_productivity',
+        'confidential_business',
+        'private_academic',
+        'sensitive_personal',
+      ]);
+
       if (pathname === '/api/ai/generate' && method === 'POST') {
-        if (!checkRateLimit(request, pathname, 20, 60_000)) {
+        if (!checkRateLimit(request, pathname, 25, 60_000)) {
           return jsonResponse({error: 'RATE_LIMITED', message: 'Too many AI requests.'}, 429);
         }
         const schema = z.object({
-          operationType: z.enum([
-            'chat',
-            'task_breakdown',
-            'daily_schedule',
-            'idea_development',
-            'weekly_review',
-            'project_roadmap',
-            'research_assistance',
-            'business_analysis',
-          ]),
-          genericTopic: z.string().min(3).max(1200),
-          operationId: z.string().min(6).max(80),
+          operationType: aiOpEnum,
+          genericTopic: z.string().min(2).max(4000),
+          operationId: z.string().min(6).max(80).optional(),
+          messages: z
+            .array(
+              z.object({
+                role: z.enum(['user', 'assistant', 'system']),
+                content: z.string().min(1).max(4000),
+              })
+            )
+            .max(30)
+            .optional(),
+          conversationId: z.string().max(80).optional(),
+          privacyClassification: aiPrivacyEnum.optional(),
+          allowWorkspaceContext: z.boolean().optional(),
+          preferredProvider: z.enum(['groq', 'gemini', 'cloudflare', 'openrouter', 'local']).optional(),
+          maxOutputTokens: z.number().int().min(64).max(4096).optional(),
         });
         const body = await readJsonBody(request);
         const parsed = schema.safeParse(body);
         if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
 
         try {
-          const result = await executeControlledGeminiOperation(db, env, {
-            userId: ctx.user!.id,
+          const result = await executeMultiLlmOperation(db, env, {
+            user: ctx.user!,
             ...parsed.data,
+            operationId: parsed.data.operationId || generateId('aiop'),
           });
           return jsonResponse(result);
         } catch (err) {
+          const status =
+            err instanceof NormalizedAiError && err.category === 'rate_limit'
+              ? 429
+              : err instanceof NormalizedAiError && err.category === 'unconfigured'
+                ? 503
+                : 400;
           return jsonResponse(
             {
               error: 'AI_UNAVAILABLE',
               message: err instanceof Error ? err.message : 'Unable to process AI request.',
             },
-            400
+            status
           );
         }
+      }
+
+      if (pathname === '/api/ai/stream' && method === 'POST') {
+        if (!checkRateLimit(request, pathname, 25, 60_000)) {
+          return jsonResponse({error: 'RATE_LIMITED', message: 'Too many AI requests.'}, 429);
+        }
+        const schema = z.object({
+          operationType: aiOpEnum.default('chat'),
+          genericTopic: z.string().min(1).max(4000),
+          operationId: z.string().min(6).max(80).optional(),
+          messages: z
+            .array(
+              z.object({
+                role: z.enum(['user', 'assistant', 'system']),
+                content: z.string().min(1).max(4000),
+              })
+            )
+            .max(30)
+            .optional(),
+          conversationId: z.string().max(80).optional(),
+          privacyClassification: aiPrivacyEnum.optional(),
+          allowWorkspaceContext: z.boolean().optional(),
+          preferredProvider: z.enum(['groq', 'gemini', 'cloudflare', 'openrouter', 'local']).optional(),
+          maxOutputTokens: z.number().int().min(64).max(4096).optional(),
+        });
+        const body = await readJsonBody(request);
+        const parsed = schema.safeParse(body);
+        if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+
+        const store = createD1AiStore(db);
+        const runtimeEnv = buildWorkerAiRuntimeEnv(env);
+        const isAdmin =
+          ctx.user!.role === 'super_admin' ||
+          ctx.user!.role === 'billing_admin' ||
+          ctx.user!.role === 'content_admin' ||
+          ctx.user!.role === 'support_admin';
+
+        const userCtx: AiUserContext = {
+          userId: ctx.user!.id,
+          subscriptionTier: ctx.entitlement?.planCode || 'trial',
+          ageVerifiedForAi: ctx.user!.age_verified_for_ai === 1,
+          aiConsentGranted: ctx.user!.ai_consent_granted === 1,
+          timezone: ctx.user!.timezone,
+        };
+
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream({
+          async start(controller) {
+            try {
+              for await (const event of streamAiGateway(
+                {store, env: runtimeEnv},
+                {
+                  user: userCtx,
+                  isAdmin,
+                  request: {
+                    ...parsed.data,
+                    operationId: parsed.data.operationId || generateId('aistr'),
+                  },
+                  signal: request.signal,
+                }
+              )) {
+                controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+              }
+            } catch (err) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({
+                    type: 'error',
+                    code: 'stream_failed',
+                    message: err instanceof Error ? err.message : 'Streaming failed.',
+                    restartable: true,
+                    refunded: true,
+                  })}\n\n`
+                )
+              );
+            } finally {
+              controller.close();
+            }
+          },
+        });
+
+        return withSecurityHeaders(
+          new Response(stream, {
+            status: 200,
+            headers: {
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-cache, no-transform',
+              Connection: 'keep-alive',
+            },
+          })
+        );
+      }
+
+      if (pathname === '/api/ai/conversations' && method === 'GET') {
+        const store = createD1AiStore(db);
+        const conversations = await store.listConversations(ctx.user!.id);
+        return jsonResponse({conversations});
+      }
+
+      if (pathname === '/api/ai/conversations' && method === 'POST') {
+        const schema = z.object({
+          title: z.string().min(1).max(120).default('New AI Session'),
+          operationType: aiOpEnum.default('chat'),
+          allowWorkspaceContext: z.boolean().default(false),
+        });
+        const body = (await readJsonBody(request)) || {};
+        const parsed = schema.safeParse(body);
+        if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+        const store = createD1AiStore(db);
+        const conversation = await store.createConversation({
+          id: generateId('aiconv'),
+          userId: ctx.user!.id,
+          title: parsed.data.title.trim(),
+          operationType: parsed.data.operationType as AiOperationType,
+          allowWorkspaceContext: parsed.data.allowWorkspaceContext,
+        });
+        return jsonResponse({conversation}, 201);
+      }
+
+      const convMatch = pathname.match(/^\/api\/ai\/conversations\/([^/]+)$/);
+      if (convMatch && method === 'PATCH') {
+        const convId = decodeURIComponent(convMatch[1]);
+        const schema = z.object({
+          title: z.string().min(1).max(120).optional(),
+          allowWorkspaceContext: z.boolean().optional(),
+        });
+        const body = (await readJsonBody(request)) || {};
+        const parsed = schema.safeParse(body);
+        if (!parsed.success) return jsonResponse({error: 'INVALID_INPUT'}, 400);
+        const store = createD1AiStore(db);
+        await store.updateConversation(ctx.user!.id, convId, {
+          title: parsed.data.title?.trim(),
+          allowWorkspaceContext: parsed.data.allowWorkspaceContext,
+        });
+        return jsonResponse({ok: true});
+      }
+
+      if (convMatch && method === 'DELETE') {
+        const convId = decodeURIComponent(convMatch[1]);
+        const store = createD1AiStore(db);
+        await store.deleteConversation(ctx.user!.id, convId);
+        return jsonResponse({ok: true});
+      }
+
+      const convMsgMatch = pathname.match(/^\/api\/ai\/conversations\/([^/]+)\/messages$/);
+      if (convMsgMatch && method === 'GET') {
+        const convId = decodeURIComponent(convMsgMatch[1]);
+        const store = createD1AiStore(db);
+        const conv = await store.getConversation(ctx.user!.id, convId);
+        if (!conv) return jsonResponse({error: 'NOT_FOUND'}, 404);
+        const messages = await store.listConversationMessages(ctx.user!.id, conv.id);
+        return jsonResponse({conversation: conv, messages});
       }
 
       if (pathname.startsWith('/api/productivity/')) {

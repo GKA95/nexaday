@@ -446,6 +446,10 @@ export interface CreateIdeaInput {
   title?: string;
   rawText: string;
   description?: string;
+  problemIdentified?: string;
+  proposedSolution?: string;
+  targetAudience?: string;
+  challenges?: string;
   category?: string;
   priority?: TaskPriority;
   stage?: string;
@@ -468,9 +472,9 @@ export async function createIdeaOfflineFirst(
     title,
     rawText: input.rawText.trim(),
     description: input.description || input.rawText.trim(),
-    problemIdentified: '',
-    proposedSolution: '',
-    targetAudience: '',
+    problemIdentified: input.problemIdentified ?? '',
+    proposedSolution: input.proposedSolution ?? '',
+    targetAudience: input.targetAudience ?? '',
     inspirationSource: '',
     category: input.category ?? 'Other',
     tags: [],
@@ -484,7 +488,7 @@ export async function createIdeaOfflineFirst(
     estimatedCost: '',
     potentialRevenue: '',
     requiredResources: '',
-    challenges: '',
+    challenges: input.challenges ?? '',
     researchNotes: input.researchNotes ?? '',
     referenceLinks: [],
     implementationSteps: input.implementationSteps ?? [],

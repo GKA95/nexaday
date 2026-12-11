@@ -16,12 +16,35 @@ export interface Fetcher {
   fetch(request: Request): Promise<Response>;
 }
 
+export interface AiBinding {
+  run(
+    model: string,
+    inputs: Record<string, unknown>,
+    options?: Record<string, unknown>
+  ): Promise<unknown>;
+}
+
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  AI?: AiBinding;
+  GROQ_API_KEY?: string;
   GEMINI_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_API_TOKEN?: string;
   GEMINI_MODEL?: string;
   AI_MODE?: string;
+  AI_PRIMARY_PROVIDER?: string;
+  AI_SECONDARY_PROVIDER?: string;
+  AI_BACKUP_PROVIDER?: string;
+  AI_ADDITIONAL_BACKUP_PROVIDER?: string;
+  AI_FREE_ONLY?: string;
+  AI_PAID_FALLBACK_ENABLED?: string;
+  AI_MONTHLY_PAID_BUDGET_USD?: string;
+  AI_MAX_REQUEST_ATTEMPTS?: string;
+  AI_REQUEST_TIMEOUT?: string;
+  AI_DEFAULT_MAX_OUTPUT_TOKENS?: string;
   PAYSTACK_SECRET_KEY?: string;
   PAYSTACK_PUBLIC_KEY?: string;
   SESSION_SECRET?: string;

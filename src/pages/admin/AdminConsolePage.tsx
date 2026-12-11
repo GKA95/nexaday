@@ -33,6 +33,7 @@ import {PageTransition} from '../../components/MotionPrimitives';
 import {apiFetch, setMemoryAuthToken} from '../../lib/api';
 import {type ClientUser, useAppStore} from '../../store/useAppStore';
 import {DiagnosticsPanel} from '../public/DiagnosticsPage';
+import {AdminAiControlCenter} from './AdminAiControlCenter';
 
 type AdminTab =
   | 'overview'
@@ -102,7 +103,6 @@ export const AdminConsolePage: React.FC = () => {
   const [plans, setPlans] = useState<any[]>([]);
   const [fxData, setFxData] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
-  const [aiSettings, setAiSettings] = useState<any>(null);
   const [coupons, setCoupons] = useState<CouponRecord[]>([]);
   const [cmsData, setCmsData] = useState<any>(null);
   const [tickets, setTickets] = useState<any[]>([]);
@@ -195,8 +195,6 @@ export const AdminConsolePage: React.FC = () => {
     } else if (targetTab === 'orders') {
       const d = await apiFetch<{orders: any[]}>('/api/admin/orders');
       setOrders(d.orders);
-    } else if (targetTab === 'ai') {
-      setAiSettings(await apiFetch('/api/admin/ai-settings'));
     } else if (targetTab === 'coupons') {
       const d = await apiFetch<{coupons: any[]}>('/api/admin/coupons');
       setCoupons(d.coupons);
@@ -941,70 +939,7 @@ export const AdminConsolePage: React.FC = () => {
           )}
 
           {/* AI GOVERNANCE */}
-          {tab === 'ai' && aiSettings && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#101828] p-5 space-y-4 text-xs">
-              <h2 className="text-base font-bold">AI Operations & Safety Controls</h2>
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await apiFetch('/api/admin/ai-settings', {
-                      method: 'PATCH',
-                      body: JSON.stringify({
-                        ai_emergency_shutdown: !aiSettings.ai_emergency_shutdown,
-                      }),
-                    });
-                    loadTab('ai');
-                  }}
-                  className={`px-4 py-2.5 rounded-xl font-semibold ${
-                    aiSettings.ai_emergency_shutdown
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-red-600 text-white'
-                  }`}
-                >
-                  {aiSettings.ai_emergency_shutdown
-                    ? 'Lift Emergency AI Shutdown'
-                    : 'Trigger Emergency AI Kill Switch'}
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <div>
-                  <div className="font-semibold mb-1">Active AI Mode</div>
-                  <select
-                    value={aiSettings.ai_mode}
-                    onChange={async (e) => {
-                      await apiFetch('/api/admin/ai-settings', {
-                        method: 'PATCH',
-                        body: JSON.stringify({ai_mode: e.target.value}),
-                      });
-                      loadTab('ai');
-                    }}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
-                  >
-                    <option value="offline_only">Mode A — Offline Rule-Based Only</option>
-                    <option value="free_gemini_generic">Mode B — Free Gemini Generic Planning</option>
-                  </select>
-                </div>
-                <div>
-                  <div className="font-semibold mb-1">Permitted Free-Tier Model</div>
-                  <select
-                    value={aiSettings.ai_model}
-                    onChange={async (e) => {
-                      await apiFetch('/api/admin/ai-settings', {
-                        method: 'PATCH',
-                        body: JSON.stringify({ai_model: e.target.value}),
-                      });
-                      loadTab('ai');
-                    }}
-                    className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3"
-                  >
-                    <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
-                    <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-          )}
+          {tab === 'ai' && <AdminAiControlCenter onFeedback={(msg) => setFeedback(msg)} />}
 
           {/* COUPONS */}
           {tab === 'coupons' && (

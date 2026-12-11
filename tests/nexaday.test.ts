@@ -2214,6 +2214,927 @@ describe('Offline Background Sync (IndexedDB Outbox & Service Worker)', () => {
   });
 });
 
+describe('Multi-LLM AI Gateway, Fallback, Privacy, Credits & Admin Control Center', () => {
+  async function seedAiTestUser(opts?: {
+    role?: string;
+    tier?: 'trial' | 'plus' | 'pro';
+    expiredTrial?: boolean;
+    credits?: number;
+    ageVerified?: boolean;
+    consentGranted?: boolean;
+  }) {
+    const {getDb} = await import('../server/db.ts');
+    const {ensureInitialTrialForUser} = await import('../server/entitlements.ts');
+    const {generateId, generateToken, sha256Hex} = await import('../server/security.ts');
+    const db = getDb();
+    const userId = generateId('usr');
+    const token = generateToken(24);
+    const nowIso = new Date().toISOString();
+    const role = opts?.role ?? 'customer';
+    const tier = opts?.tier ?? 'plus';
 
+    db.prepare(`
+      INSERT INTO users (
+        id, email, normalized_email, display_name, role,
+        age_verified_for_ai, ai_consent_granted, preferences_json, created_at, updated_at
+      )
+      VALUES (?, ?, ?, 'AI Gateway Tester', ?, ?, ?, '{}', ?, ?)
+    `).run(
+      userId,
+      `ai-${userId}@example.com`,
+      `ai-${userId}@example.com`,
+      role,
+      opts?.ageVerified === false ? 0 : 1,
+      opts?.consentGranted ? 1 : 0,
+      nowIso,
+      nowIso
+    );
 
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as any;
+    ensureInitialTrialForUser(userRow);
 
+    if (opts?.expiredTrial) {
+      const past = new Date(Date.now() - 86_400_000).toISOString();
+      db.prepare('UPDATE trial_identities SET trial_end_at = ? WHERE user_id = ?').run(past, userId);
+    } else if (tier === 'plus' || tier === 'pro') {
+      const planRow = db
+        .prepare('SELECT id, version FROM plans WHERE code = ? AND is_active = 1 LIMIT 1')
+        .get(tier) as {id: string; version: number} | undefined;
+      const future = new Date(Date.now() + 30 * 86_400_000).toISOString();
+      db.prepare(`
+        INSERT INTO subscriptions (
+          id, user_id, plan_id, plan_code, plan_version, billing_interval, status,
+          contracted_usd_cents, start_at, end_at, cancel_at_period_end, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 'monthly', 'active_subscription', 500, ?, ?, 0, ?, ?)
+      `).run(
+        generateId('sub'),
+        userId,
+        planRow?.id || `plan_${tier}_v1`,
+        tier,
+        planRow?.version ?? 1,
+        nowIso,
+        future,
+        nowIso,
+        nowIso
+      );
+    }
+
+    if (typeof opts?.credits === 'number') {
+      db.prepare(`
+        INSERT INTO ai_credit_ledger (
+          id, user_id, bucket, delta, operation_id, operation_type, status, created_at
+        ) VALUES (?, ?, 'promotional', ?, ?, 'test_seed', 'committed', ?)
+      `).run(generateId('cred'), userId, opts.credits, generateId('seedop'), nowIso);
+    }
+
+    db.prepare(`
+      INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      generateId('ses'),
+      userId,
+      sha256Hex(token),
+      new Date(Date.now() + 86_400_000).toISOString(),
+      nowIso
+    );
+
+    return {userId, token};
+  }
+
+  it('routes primary inference to Groq via mocked fetch and charges credits once', async () => {
+    const {createSqliteAiStore} = await import('../server/ai/store-sqlite.ts');
+    const {executeAiGateway, DEFAULT_ADAPTERS} = await import('../server/ai/gateway.ts');
+    const {groqAdapter} = await import('../server/ai/providers/groq.ts');
+    const {userId} = await seedAiTestUser({tier: 'plus', credits: 20});
+
+    const store = createSqliteAiStore();
+    const initialBal = await store.getCreditBalance(userId);
+    let calledUrl = '';
+
+    const mockFetch: typeof fetch = async (input) => {
+      calledUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  suggestedTitle: 'Solar Drip Pilot',
+                  summary: 'Structured validation framework for smallholder drip irrigation.',
+                  problemIdentified: 'High water waste and manual valve timing.',
+                  proposedSolution: 'Solar-timed micro-valve controller.',
+                  targetAudience: 'Smallholder vegetable growers',
+                  challenges: ['Upfront sensor cost'],
+                  actionSteps: [{title: 'Interview 10 farmers', estimatedMinutes: 45, priority: 'high'}],
+                  validationQuestions: ['What is current weekly fuel/pump spend?'],
+                  disclaimer: 'Verify hardware durability in field trials.',
+                }),
+              },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: {prompt_tokens: 120, completion_tokens: 180},
+        }),
+        {status: 200, headers: {'Content-Type': 'application/json'}}
+      );
+    };
+
+    const res = await executeAiGateway(
+      {
+        store,
+        env: {
+          groqApiKey: 'gsk_test_mock_key_123456',
+          freeOnly: true,
+          fetchImpl: mockFetch,
+        },
+        adapters: {...DEFAULT_ADAPTERS, groq: groqAdapter},
+      },
+      {
+        user: {
+          userId,
+          subscriptionTier: 'plus',
+          ageVerifiedForAi: true,
+          aiConsentGranted: false,
+        },
+        isAdmin: false,
+        request: {
+          operationId: `op_groq_${Date.now()}`,
+          operationType: 'idea_development',
+          genericTopic: 'Solar drip irrigation validation plan',
+          privacyClassification: 'generic_public',
+        },
+      }
+    );
+
+    expect(calledUrl).toContain('api.groq.com');
+    expect(res.providerId).toBe('groq');
+    expect(res.fallbackUsed).toBe(false);
+    expect(res.isLocalFallback).toBe(false);
+    expect(res.creditsCharged).toBe(2);
+    expect(res.structured.suggestedTitle).toBe('Solar Drip Pilot');
+    expect(await store.getCreditBalance(userId)).toBe(initialBal - 2);
+  });
+
+  it('sequentially falls back Groq -> Gemini -> Cloudflare binding -> OpenRouter :free -> Local Intelligence', async () => {
+    const {createSqliteAiStore} = await import('../server/ai/store-sqlite.ts');
+    const {executeAiGateway} = await import('../server/ai/gateway.ts');
+    const {resetCircuitBreaker} = await import('../server/ai/circuit-breaker.ts');
+    const {cloudflareAdapter} = await import('../server/ai/providers/cloudflare.ts');
+    const {openrouterAdapter} = await import('../server/ai/providers/openrouter.ts');
+    const {localAdapter} = await import('../server/ai/providers/local.ts');
+    const {NormalizedAiError} = await import('../server/ai/types.ts');
+    const {userId} = await seedAiTestUser({tier: 'plus', credits: 30});
+
+    const store = createSqliteAiStore();
+    for (const pid of ['groq', 'gemini', 'cloudflare', 'openrouter'] as const) {
+      await resetCircuitBreaker(store, pid);
+      await store.updateProvider(pid, {isEnabled: true});
+    }
+
+    const callOrder: string[] = [];
+    const customAdapters = {
+      groq: {
+        providerId: 'groq' as const,
+        isConfigured: () => true,
+        async generate() {
+          callOrder.push('groq');
+          throw new NormalizedAiError({
+            providerId: 'groq',
+            category: 'rate_limit',
+            statusCode: 429,
+            retryAfterSeconds: 2,
+            message: 'Groq RPM limit reached',
+          });
+        },
+        async *generateStream() {
+          yield {type: 'done' as const};
+        },
+        async checkHealth() {
+          return {ok: false, latencyMs: 1, message: 'rate limited'};
+        },
+      },
+      gemini: {
+        providerId: 'gemini' as const,
+        isConfigured: () => true,
+        async generate() {
+          callOrder.push('gemini');
+          throw new NormalizedAiError({
+            providerId: 'gemini',
+            category: 'server_error',
+            statusCode: 500,
+            message: 'Gemini transient 500',
+          });
+        },
+        async *generateStream() {
+          yield {type: 'done' as const};
+        },
+        async checkHealth() {
+          return {ok: false, latencyMs: 1, message: 'down'};
+        },
+      },
+      cloudflare: {
+        ...cloudflareAdapter,
+        async generate(params: any, env: any) {
+          callOrder.push('cloudflare');
+          return cloudflareAdapter.generate(params, env);
+        },
+      },
+      openrouter: {
+        ...openrouterAdapter,
+        async generate(params: any, env: any) {
+          callOrder.push('openrouter');
+          return openrouterAdapter.generate(params, env);
+        },
+      },
+      local: localAdapter,
+    };
+
+    // Case A: Groq + Gemini fail -> Cloudflare Workers AI binding succeeds (charged once)
+    const beforeBal = await store.getCreditBalance(userId);
+    const cfRes = await executeAiGateway(
+      {
+        store,
+        env: {
+          groqApiKey: 'gsk_test_key',
+          geminiApiKey: 'AIzaTestKey123456',
+          openrouterApiKey: 'sk-or-test-123456',
+          freeOnly: true,
+          maxRequestAttempts: 8,
+          cloudflareAiBinding: {
+            async run() {
+              return {response: 'Cloudflare Workers AI answer: Break the launch into 3 milestones.'};
+            },
+          },
+        },
+        adapters: customAdapters as any,
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_cf_${Date.now()}`,
+          operationType: 'chat',
+          genericTopic: 'Launch plan milestones',
+          privacyClassification: 'generic_public',
+        },
+      }
+    );
+
+    expect(Array.from(new Set(callOrder))).toEqual(['groq', 'gemini', 'cloudflare']);
+    expect(cfRes.providerId).toBe('cloudflare');
+    expect(cfRes.fallbackUsed).toBe(true);
+    expect(cfRes.creditsCharged).toBe(1);
+    expect(await store.getCreditBalance(userId)).toBe(beforeBal - 1);
+
+    // Case B: Cloudflare also fails + OpenRouter :free succeeds via mocked fetch
+    for (const pid of ['groq', 'gemini', 'cloudflare', 'openrouter'] as const) {
+      await resetCircuitBreaker(store, pid);
+      await store.updateProvider(pid, {isEnabled: true});
+    }
+    callOrder.length = 0;
+
+    const orRes = await executeAiGateway(
+      {
+        store,
+        env: {
+          groqApiKey: 'gsk_test_key',
+          geminiApiKey: 'AIzaTestKey123456',
+          openrouterApiKey: 'sk-or-test-123456',
+          freeOnly: true,
+          maxRequestAttempts: 8,
+          cloudflareAiBinding: {
+            async run() {
+              throw new Error('Workers AI overloaded');
+            },
+          },
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                choices: [{message: {content: 'OpenRouter free tier reply.'}, finish_reason: 'stop'}],
+                usage: {prompt_tokens: 40, completion_tokens: 30},
+              }),
+              {status: 200, headers: {'Content-Type': 'application/json'}}
+            ),
+        },
+        adapters: customAdapters as any,
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_or_${Date.now()}`,
+          operationType: 'chat',
+          genericTopic: 'Daily focus prioritization advice',
+          privacyClassification: 'generic_public',
+        },
+      }
+    );
+    expect(callOrder).toContain('openrouter');
+    expect(orRes.providerId).toBe('openrouter');
+    expect(orRes.modelId.endsWith(':free')).toBe(true);
+
+    // Case C: All external providers fail -> Local Intelligence succeeds with 0 credits charged!
+    for (const pid of ['groq', 'gemini', 'cloudflare', 'openrouter'] as const) {
+      await resetCircuitBreaker(store, pid);
+      await store.updateProvider(pid, {isEnabled: true});
+    }
+    const balBeforeLocal = await store.getCreditBalance(userId);
+    const localRes = await executeAiGateway(
+      {
+        store,
+        env: {
+          groqApiKey: 'gsk_test_key',
+          geminiApiKey: 'AIzaTestKey123456',
+          openrouterApiKey: 'sk-or-test-123456',
+          freeOnly: true,
+          maxRequestAttempts: 10,
+          cloudflareAiBinding: {
+            async run() {
+              throw new Error('CF down');
+            },
+          },
+          fetchImpl: async () => new Response('upstream error', {status: 503}),
+        },
+        adapters: customAdapters as any,
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_loc_${Date.now()}`,
+          operationType: 'task_breakdown',
+          genericTopic: 'Prepare client onboarding checklist',
+          privacyClassification: 'generic_public',
+        },
+      }
+    );
+    expect(localRes.providerId).toBe('local');
+    expect(localRes.isLocalFallback).toBe(true);
+    expect(localRes.creditsCharged).toBe(0);
+    expect(await store.getCreditBalance(userId)).toBe(balBeforeLocal);
+  });
+
+  it('handles missing keys, invalid 401 auth disabling, timeout, malformed JSON retry, and circuit breaker recovery', async () => {
+    const {createSqliteAiStore} = await import('../server/ai/store-sqlite.ts');
+    const {executeAiGateway, DEFAULT_ADAPTERS} = await import('../server/ai/gateway.ts');
+    const {canAttemptCircuit, recordCircuitFailure, recordCircuitSuccess, resetCircuitBreaker} =
+      await import('../server/ai/circuit-breaker.ts');
+    const {groqAdapter} = await import('../server/ai/providers/groq.ts');
+    const {userId} = await seedAiTestUser({tier: 'plus', credits: 25});
+    const store = createSqliteAiStore();
+
+    for (const pid of ['groq', 'gemini', 'cloudflare', 'openrouter'] as const) {
+      await resetCircuitBreaker(store, pid);
+      await store.updateProvider(pid, {isEnabled: true});
+    }
+
+    // 1. Missing API keys -> skips external providers cleanly and falls back to Local Intelligence (0 credits)
+    const missingKeysRes = await executeAiGateway(
+      {store, env: {freeOnly: true}, adapters: DEFAULT_ADAPTERS},
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_nokey_${Date.now()}`,
+          operationType: 'chat',
+          genericTopic: 'Plan a quiet Saturday study routine',
+        },
+      }
+    );
+    expect(missingKeysRes.providerId).toBe('local');
+    expect(missingKeysRes.creditsCharged).toBe(0);
+    expect(missingKeysRes.attempts.some((a) => a.errorCategory === 'unconfigured')).toBe(true);
+
+    // 2. Malformed JSON correction retry on Groq succeeds on 2nd attempt
+    let attemptNum = 0;
+    const retryRes = await executeAiGateway(
+      {
+        store,
+        env: {
+          groqApiKey: 'gsk_valid_key_retry',
+          freeOnly: true,
+          fetchImpl: async () => {
+            attemptNum += 1;
+            const content =
+              attemptNum === 1
+                ? 'Here is invalid non-json {{{'
+                : JSON.stringify({
+                    suggestedTitle: 'Recovered Plan',
+                    summary: 'Valid JSON after retry prompt.',
+                    actionSteps: [{title: 'Verify step', estimatedMinutes: 20, priority: 'medium'}],
+                    validationQuestions: ['Is scope clear?'],
+                    disclaimer: 'Check details.',
+                  });
+            return new Response(
+              JSON.stringify({
+                choices: [{message: {content}, finish_reason: 'stop'}],
+                usage: {prompt_tokens: 20, completion_tokens: 40},
+              }),
+              {status: 200, headers: {'Content-Type': 'application/json'}}
+            );
+          },
+        },
+        adapters: {...DEFAULT_ADAPTERS, groq: groqAdapter},
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_json_retry_${Date.now()}`,
+          operationType: 'task_breakdown',
+          genericTopic: 'Organize tax receipts',
+        },
+      }
+    );
+    expect(attemptNum).toBe(2);
+    expect(retryRes.providerId).toBe('groq');
+    expect(retryRes.structured.suggestedTitle).toBe('Recovered Plan');
+
+    // 3. Invalid API key (401) triggers auth_failure, opens circuit, disables provider cleanly
+    await resetCircuitBreaker(store, 'groq');
+    await store.updateProvider('groq', {isEnabled: true});
+    const authFailRes = await executeAiGateway(
+      {
+        store,
+        env: {
+          groqApiKey: 'gsk_invalid_secret_401',
+          freeOnly: true,
+          fetchImpl: async () => new Response('Invalid API Key', {status: 401}),
+        },
+        adapters: {...DEFAULT_ADAPTERS, groq: groqAdapter},
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_401_${Date.now()}`,
+          operationType: 'chat',
+          genericTopic: 'Test invalid key fallback',
+        },
+      }
+    );
+    expect(authFailRes.providerId).toBe('local');
+    const groqAfter401 = await store.getProvider('groq');
+    expect(groqAfter401?.isEnabled).toBe(false);
+    expect(groqAfter401?.healthStatus).toBe('disabled');
+    expect(groqAfter401?.lastErrorCategory).toBe('auth_failure');
+
+    // Re-enable for circuit breaker state-machine test: closed -> open -> cooldown -> half_open -> closed
+    await resetCircuitBreaker(store, 'groq');
+    await store.updateProvider('groq', {isEnabled: true});
+    const baseMs = Date.now();
+    await recordCircuitFailure({
+      store,
+      providerId: 'groq',
+      category: 'timeout',
+      errorSummary: 'Timed out',
+      failureThreshold: 2,
+      cooldownMs: 5000,
+      nowMs: baseMs,
+    });
+    const openRec = await recordCircuitFailure({
+      store,
+      providerId: 'groq',
+      category: 'timeout',
+      errorSummary: 'Timed out 2',
+      failureThreshold: 2,
+      cooldownMs: 5000,
+      nowMs: baseMs + 100,
+    });
+    expect(openRec.state).toBe('open');
+    expect((await canAttemptCircuit(store, 'groq', baseMs + 1000)).allowed).toBe(false);
+    const halfOpenCheck = await canAttemptCircuit(store, 'groq', baseMs + 6000);
+    expect(halfOpenCheck.allowed).toBe(true);
+    expect(halfOpenCheck.record.state).toBe('half_open');
+    await recordCircuitSuccess(store, 'groq', baseMs + 6100);
+    const recovered = await store.getCircuitBreaker('groq');
+    expect(recovered?.state).toBe('closed');
+    expect(recovered?.failureCount).toBe(0);
+  });
+
+  it('enforces privacy blocking for PII/journals, consent gating, free-only lock, and Cloudflare neuron ceilings', async () => {
+    const {createSqliteAiStore} = await import('../server/ai/store-sqlite.ts');
+    const {executeAiGateway, DEFAULT_ADAPTERS} = await import('../server/ai/gateway.ts');
+    const {resetCircuitBreaker} = await import('../server/ai/circuit-breaker.ts');
+    const {openrouterAdapter} = await import('../server/ai/providers/openrouter.ts');
+    const {evaluateProviderQuotaAndCost} = await import('../server/ai/quota-manager.ts');
+    const {userId} = await seedAiTestUser({tier: 'plus', credits: 20, consentGranted: false});
+    const store = createSqliteAiStore();
+
+    for (const pid of ['groq', 'gemini', 'cloudflare', 'openrouter'] as const) {
+      await resetCircuitBreaker(store, pid);
+      await store.updateProvider(pid, {isEnabled: true});
+    }
+
+    let externalCalled = false;
+    const trackingFetch: typeof fetch = async () => {
+      externalCalled = true;
+      return new Response('should not reach external provider', {status: 500});
+    };
+
+    // 1. Sensitive PII / Private Journal -> never calls external APIs; stays on Local Intelligence
+    const piiRes = await executeAiGateway(
+      {
+        store,
+        env: {groqApiKey: 'gsk_valid_test', freeOnly: true, fetchImpl: trackingFetch},
+        adapters: DEFAULT_ADAPTERS,
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_pii_${Date.now()}`,
+          operationType: 'chat',
+          genericTopic: 'Summarize my private journal and email john.doe@example.com with my password',
+        },
+      }
+    );
+    expect(externalCalled).toBe(false);
+    expect(piiRes.providerId).toBe('local');
+    expect(piiRes.privacyClassification).toBe('sensitive_personal');
+    expect(piiRes.creditsCharged).toBe(0);
+
+    // 2. OpenRouter blocks paid models & openrouter/auto in free-only mode
+    await expect(
+      openrouterAdapter.generate(
+        {
+          model: {
+            id: 'bad',
+            providerId: 'openrouter',
+            modelId: 'openrouter/auto',
+            displayName: 'Auto',
+            capabilities: ['chat'],
+            contextWindow: 8000,
+            maxInputTokens: 4000,
+            maxOutputTokens: 1000,
+            supportsStructuredOutput: true,
+            supportsStreaming: true,
+            isFreeTier: false,
+            isCommercialUseAllowed: true,
+            privacyTier: 'restricted',
+            regionalAvailability: 'global',
+            rpmLimit: 10,
+            tpmLimit: 1000,
+            estimatedInputCostPer1m: 1,
+            estimatedOutputCostPer1m: 1,
+            isEnabled: true,
+            routingPriority: 1,
+            featureTags: ['chat'],
+            updatedAt: new Date().toISOString(),
+          },
+          systemPrompt: 'sys',
+          userPrompt: 'hi',
+          messages: [{role: 'user', content: 'hi'}],
+          maxOutputTokens: 200,
+          temperature: 0.5,
+          expectJson: false,
+          timeoutMs: 3000,
+        },
+        {openrouterApiKey: 'sk-or-test-key', freeOnly: true}
+      )
+    ).rejects.toThrow(/disabled/i);
+
+    // 3. Cloudflare daily neuron ceiling enforcement
+    const cfProvider = (await store.getProvider('cloudflare'))!;
+    const cfModel = (await store.listModels('cloudflare'))[0]!;
+    const dayKey = new Date().toISOString().slice(0, 10);
+    await store.incrementQuotaUsage({
+      providerId: 'cloudflare',
+      windowType: 'day',
+      windowKey: dayKey,
+      requestsDelta: 5,
+      failedDelta: 0,
+      inputTokensDelta: 100,
+      outputTokensDelta: 100,
+      neuronsDelta: cfProvider.dailyNeuronLimit,
+      estimatedCostDelta: 0,
+      isEstimated: true,
+    });
+    const quotaGate = await evaluateProviderQuotaAndCost({
+      store,
+      provider: cfProvider,
+      model: cfModel,
+      env: {freeOnly: true},
+    });
+    expect(quotaGate.allowed).toBe(false);
+    expect(quotaGate.category).toBe('quota_exhausted');
+  });
+
+  it('streams SSE tokens cleanly and refunds reserved credits on mid-stream interruption without splicing', async () => {
+    const {createSqliteAiStore} = await import('../server/ai/store-sqlite.ts');
+    const {streamAiGateway} = await import('../server/ai/gateway.ts');
+    const {resetCircuitBreaker} = await import('../server/ai/circuit-breaker.ts');
+    const {NormalizedAiError} = await import('../server/ai/types.ts');
+    const {userId} = await seedAiTestUser({tier: 'plus', credits: 15});
+    const store = createSqliteAiStore();
+    await resetCircuitBreaker(store, 'groq');
+    await store.updateProvider('groq', {isEnabled: true});
+
+    const beforeCredits = await store.getCreditBalance(userId);
+    const okEvents: Array<{type: string; delta?: string; creditsCharged?: number}> = [];
+    for await (const ev of streamAiGateway(
+      {
+        store,
+        env: {groqApiKey: 'gsk_stream_ok', freeOnly: true},
+        adapters: {
+          groq: {
+            providerId: 'groq',
+            isConfigured: () => true,
+            async generate() {
+              throw new Error('unused');
+            },
+            async *generateStream() {
+              yield {type: 'delta', delta: 'Step 1: '};
+              yield {type: 'delta', delta: 'Focus.'};
+              yield {
+                type: 'done',
+                usage: {
+                  inputTokens: 15,
+                  outputTokens: 10,
+                  neuronsUsed: 0,
+                  estimatedCostUsd: 0,
+                  isEstimatedUsage: false,
+                },
+              };
+            },
+            async checkHealth() {
+              return {ok: true, latencyMs: 5, message: 'ok'};
+            },
+          },
+          gemini: (await import('../server/ai/providers/gemini.ts')).geminiAdapter,
+          cloudflare: (await import('../server/ai/providers/cloudflare.ts')).cloudflareAdapter,
+          openrouter: (await import('../server/ai/providers/openrouter.ts')).openrouterAdapter,
+          local: (await import('../server/ai/providers/local.ts')).localAdapter,
+        },
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_stream_ok_${Date.now()}`,
+          operationType: 'chat',
+          genericTopic: 'Give me one focus tip',
+        },
+      }
+    )) {
+      okEvents.push(ev as any);
+    }
+
+    expect(okEvents.some((e) => e.type === 'meta')).toBe(true);
+    expect(okEvents.filter((e) => e.type === 'delta').map((e) => e.delta).join('')).toBe('Step 1: Focus.');
+    expect(okEvents.find((e) => e.type === 'done')?.creditsCharged).toBe(1);
+    expect(await store.getCreditBalance(userId)).toBe(beforeCredits - 1);
+
+    // Mid-stream interruption after partial token emits clean error event with refunded=true & refunds credit
+    const balBeforeFail = await store.getCreditBalance(userId);
+    const failEvents: Array<{type: string; refunded?: boolean}> = [];
+    for await (const ev of streamAiGateway(
+      {
+        store,
+        env: {groqApiKey: 'gsk_stream_fail', freeOnly: true},
+        adapters: {
+          groq: {
+            providerId: 'groq',
+            isConfigured: () => true,
+            async generate() {
+              throw new Error('unused');
+            },
+            async *generateStream() {
+              yield {type: 'delta', delta: 'Partial token...'};
+              throw new NormalizedAiError({
+                providerId: 'groq',
+                category: 'network_error',
+                message: 'Upstream socket closed mid-stream',
+              });
+            },
+            async checkHealth() {
+              return {ok: true, latencyMs: 5, message: 'ok'};
+            },
+          },
+          gemini: (await import('../server/ai/providers/gemini.ts')).geminiAdapter,
+          cloudflare: (await import('../server/ai/providers/cloudflare.ts')).cloudflareAdapter,
+          openrouter: (await import('../server/ai/providers/openrouter.ts')).openrouterAdapter,
+          local: (await import('../server/ai/providers/local.ts')).localAdapter,
+        },
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_stream_err_${Date.now()}`,
+          operationType: 'chat',
+          genericTopic: 'Simulate mid-stream drop',
+        },
+      }
+    )) {
+      failEvents.push(ev as any);
+    }
+
+    const errEvent = failEvents.find((e) => e.type === 'error');
+    expect(errEvent?.refunded).toBe(true);
+    expect(await store.getCreditBalance(userId)).toBe(balBeforeFail);
+  });
+
+  it('serves Super Admin AI Control Center endpoints with audit logs and blocks expired accounts', async () => {
+    const express = (await import('express')).default;
+    const {adminRouter} = await import('../server/routes/admin.ts');
+    const {requireAuth, requireProductivityAccess} = await import('../server/middleware.ts');
+
+    const admin = await seedAiTestUser({role: 'super_admin', tier: 'pro', credits: 100});
+    const expired = await seedAiTestUser({role: 'customer', tier: 'trial', expiredTrial: true});
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/admin', adminRouter);
+    app.post('/api/ai/generate', requireAuth, requireProductivityAccess, (_req, res) => {
+      res.json({ok: true});
+    });
+
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const port = (server.address() as import('node:net').AddressInfo).port;
+      const base = `http://127.0.0.1:${port}`;
+      const adminHeaders = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'NexaDay-SPA',
+        Authorization: `Bearer ${admin.token}`,
+      };
+
+      // 1. Expired account blocked from AI gateway
+      const expRes = await fetch(`${base}/api/ai/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'NexaDay-SPA',
+          Authorization: `Bearer ${expired.token}`,
+        },
+        body: JSON.stringify({operationType: 'chat', genericTopic: 'hello'}),
+      });
+      expect(expRes.status).toBe(403);
+
+      // 2. Admin AI overview
+      const ovRes = await fetch(`${base}/api/admin/ai/overview?period=daily`, {headers: adminHeaders});
+      expect(ovRes.status).toBe(200);
+      const ovJson = (await ovRes.json()) as {
+        providers: Array<{id: string; breakerState: string; failureCount: number}>;
+        models: Array<{id: string}>;
+        emergencySettings: {ai_free_only: boolean};
+      };
+      expect(ovJson.providers.map((p) => p.id)).toContain('groq');
+      expect(ovJson.providers[0].breakerState).toBeTruthy();
+      expect(typeof ovJson.providers[0].failureCount).toBe('number');
+      expect(ovJson.models.length).toBeGreaterThanOrEqual(6);
+      expect(ovJson.emergencySettings.ai_free_only).toBe(true);
+
+      // 3. Provider toggle + emergency switch + credit grant + audit log check
+      const patchProv = await fetch(`${base}/api/admin/ai/providers/openrouter`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({rateLimitRpm: 15}),
+      });
+      expect(patchProv.status).toBe(200);
+
+      const grantRes = await fetch(`${base}/api/admin/ai/credits/grant`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          userId: expired.userId,
+          bucket: 'promotional',
+          amount: 25,
+          reason: 'Winback bonus credits',
+        }),
+      });
+      expect(grantRes.status).toBe(200);
+
+      const ovAfter = await fetch(`${base}/api/admin/ai/overview?period=daily`, {headers: adminHeaders});
+      const ovAfterJson = (await ovAfter.json()) as {
+        analytics: {recentConfigAudits: Array<{action: string; target_id: string}>};
+      };
+      expect(
+        ovAfterJson.analytics.recentConfigAudits.some(
+          (a) => a.action === 'AI_CREDITS_GRANTED' && a.target_id === expired.userId
+        )
+      ).toBe(true);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('recovers from Groq HTTP 404 model_not_found by falling back to accessible Groq models and self-healing health check', async () => {
+    const {createSqliteAiStore} = await import('../server/ai/store-sqlite.ts');
+    const {executeAiGateway, DEFAULT_ADAPTERS} = await import('../server/ai/gateway.ts');
+    const {runProviderHealthCheckWithSelfHeal} = await import('../server/ai/health-tester.ts');
+    const {resetCircuitBreaker} = await import('../server/ai/circuit-breaker.ts');
+    const {groqAdapter} = await import('../server/ai/providers/groq.ts');
+    const {userId} = await seedAiTestUser({tier: 'plus', credits: 20});
+    const store = createSqliteAiStore();
+    await resetCircuitBreaker(store, 'groq');
+    await store.updateProvider('groq', {isEnabled: true});
+
+    // Force chat route to prefer llama-3.3-70b-versatile which will 404 on this mocked project key
+    const chatRoute = (await store.getFeatureRoute('chat'))!;
+    await store.upsertFeatureRoute({
+      ...chatRoute,
+      preferredProviderId: 'groq',
+      preferredModelId: 'llama-3.3-70b-versatile',
+      updatedAt: new Date().toISOString(),
+    });
+
+    const attemptedGroqModels: string[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/models')) {
+        return new Response(
+          JSON.stringify({
+            data: [{id: 'openai/gpt-oss-20b', active: true}, {id: 'whisper-large-v3', active: true}],
+          }),
+          {status: 200, headers: {'Content-Type': 'application/json'}}
+        );
+      }
+      const parsed = JSON.parse(String(init?.body || '{}')) as {model?: string};
+      attemptedGroqModels.push(parsed.model || '');
+      if (parsed.model === 'llama-3.3-70b-versatile') {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: 'The model `llama-3.3-70b-versatile` does not exist or you do not have access to it.',
+              type: 'invalid_request_error',
+              code: 'model_not_found',
+            },
+          }),
+          {status: 404, headers: {'Content-Type': 'application/json'}}
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{message: {content: 'Groq alternate model succeeded.'}, finish_reason: 'stop'}],
+          usage: {prompt_tokens: 20, completion_tokens: 15},
+        }),
+        {status: 200, headers: {'Content-Type': 'application/json'}}
+      );
+    };
+
+    const res = await executeAiGateway(
+      {
+        store,
+        env: {groqApiKey: 'gsk_project_restricted', freeOnly: true, fetchImpl: mockFetch},
+        adapters: {...DEFAULT_ADAPTERS, groq: groqAdapter},
+      },
+      {
+        user: {userId, subscriptionTier: 'plus', ageVerifiedForAi: true, aiConsentGranted: false},
+        isAdmin: false,
+        request: {
+          operationId: `op_404_heal_${Date.now()}`,
+          operationType: 'chat',
+          genericTopic: 'Plan focused afternoon sprint',
+        },
+      }
+    );
+
+    expect(attemptedGroqModels[0]).toBe('llama-3.3-70b-versatile');
+    expect(attemptedGroqModels.length).toBeGreaterThanOrEqual(2);
+    expect(res.providerId).toBe('groq');
+    expect(res.modelId).not.toBe('llama-3.3-70b-versatile');
+    expect(res.creditsCharged).toBe(1);
+
+    // Self-heal health test: re-enable 70b temporarily as top priority and make ALL non-gpt-oss models 404
+    await store.updateModel('mdl_groq_llama_3_3_70b', {isEnabled: true, routingPriority: 1});
+    const healthRes = await runProviderHealthCheckWithSelfHeal({
+      providerId: 'groq',
+      store,
+      env: {
+        groqApiKey: 'gsk_project_restricted',
+        fetchImpl: async (input, init) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url.endsWith('/models')) {
+            return new Response(
+              JSON.stringify({data: [{id: 'openai/gpt-oss-20b', active: true}]}),
+              {status: 200, headers: {'Content-Type': 'application/json'}}
+            );
+          }
+          const parsed = JSON.parse(String(init?.body || '{}')) as {model?: string};
+          if (parsed.model === 'openai/gpt-oss-20b') {
+            return new Response(
+              JSON.stringify({choices: [{message: {content: 'OK'}}]}),
+              {status: 200, headers: {'Content-Type': 'application/json'}}
+            );
+          }
+          return new Response(
+            JSON.stringify({error: {code: 'model_not_found', message: 'does not exist'}}),
+            {status: 404, headers: {'Content-Type': 'application/json'}}
+          );
+        },
+      },
+    });
+
+    expect(healthRes.ok).toBe(true);
+    expect(healthRes.testedModelId).toBe('openai/gpt-oss-20b');
+    expect(healthRes.disabledInaccessibleModels).toContain('llama-3.3-70b-versatile');
+    const breakerAfter = await store.getCircuitBreaker('groq');
+    expect(breakerAfter?.state).toBe('closed');
+    expect(breakerAfter?.failureCount).toBe(0);
+  });
+});

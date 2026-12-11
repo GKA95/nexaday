@@ -19,11 +19,24 @@ migrations_dir = "cloudflare/migrations"
 # Refresh USD/GHS exchange rate every 12 hours & evaluate trial expiration reminders
 crons = ["0 */12 * * *"]
 
+[ai]
+binding = "AI"
+
 [vars]
 # Optional: uncomment and set if you attach a custom domain (defaults to your live *.workers.dev URL)
 # APP_URL = "https://your-domain.com"
 GEMINI_MODEL = "gemini-4-hydrogen"
-AI_MODE = "free_gemini_generic"
+AI_MODE = "multi_llm_free"
+AI_PRIMARY_PROVIDER = "groq"
+AI_SECONDARY_PROVIDER = "gemini"
+AI_BACKUP_PROVIDER = "cloudflare"
+AI_ADDITIONAL_BACKUP_PROVIDER = "openrouter"
+AI_FREE_ONLY = "true"
+AI_PAID_FALLBACK_ENABLED = "false"
+AI_MONTHLY_PAID_BUDGET_USD = "0"
+AI_MAX_REQUEST_ATTEMPTS = "4"
+AI_REQUEST_TIMEOUT = "15000"
+AI_DEFAULT_MAX_OUTPUT_TOKENS = "1400"
 MAX_EXCHANGE_RATE_AGE_HOURS = "48"
 QUOTATION_VALIDITY_MINUTES = "15"
 TRIAL_DURATION_HOURS = "168"

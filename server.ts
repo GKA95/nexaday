@@ -5,7 +5,16 @@ import http from 'node:http';
 import path from 'node:path';
 import {z} from 'zod';
 import {calculateGhsFromUsdCents} from './shared/types.ts';
-import {executeControlledGeminiOperation, runLocalRuleBasedAnalysis} from './server/ai.ts';
+import {
+  buildNodeAiRuntimeEnv,
+  createSqliteAiStore,
+  executeMultiLlmOperation,
+  runLocalRuleBasedAnalysis,
+  streamAiGateway,
+} from './server/ai.ts';
+import {DEFAULT_ADAPTERS} from './server/ai/gateway.ts';
+import {getProviderStatusSnapshot} from './server/ai/provider-registry.ts';
+import {NormalizedAiError, type AiOperationType, type AiUserContext} from './server/ai/types.ts';
 import {
   createPaymentQuotation,
   initializePaystackOrder,
@@ -274,7 +283,14 @@ async function startServer() {
       googleClientIdHasWhitespace: rawClientId !== clientId,
       googleClientSecretConfigured: Boolean(clientSecret),
       sessionSecretConfigured: (process.env.SESSION_SECRET?.trim().length ?? 0) >= 16,
-      geminiApiKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      geminiApiKeyConfigured: Boolean(cleanSecretValue(process.env.GEMINI_API_KEY)),
+      groqApiKeyConfigured: Boolean(cleanSecretValue(process.env.GROQ_API_KEY)),
+      openrouterApiKeyConfigured: Boolean(cleanSecretValue(process.env.OPENROUTER_API_KEY)),
+      cloudflareAiAvailable: Boolean(
+        cleanSecretValue(process.env.CLOUDFLARE_ACCOUNT_ID) &&
+          cleanSecretValue(process.env.CLOUDFLARE_API_TOKEN)
+      ),
+      aiFreeOnly: (process.env.AI_FREE_ONLY ?? 'true') !== 'false',
       paystackConfigured: Boolean(
         process.env.PAYSTACK_SECRET_KEY?.trim() && process.env.PAYSTACK_PUBLIC_KEY?.trim()
       ),
@@ -886,46 +902,299 @@ async function startServer() {
   });
 
   // ---------- AI GATEWAY (Strictly gated by subscription/trial access) ----------
-  app.get('/api/ai/local-insights', requireAuth, requireProductivityAccess, (req: AuthedRequest, res) => {
-    const insights = runLocalRuleBasedAnalysis(req.user!.id);
+  app.get('/api/ai/local-insights', requireAuth, requireProductivityAccess, async (req: AuthedRequest, res) => {
+    const insights = await runLocalRuleBasedAnalysis(req.user!.id);
     res.json(insights);
   });
+
+  app.get('/api/ai/status', requireAuth, requireProductivityAccess, async (req: AuthedRequest, res) => {
+    const store = createSqliteAiStore();
+    const env = buildNodeAiRuntimeEnv();
+    const [providers, featureRoutes, creditBalance, aiEnabled, emergencyShutdown, aiMode, aiFreeOnly, trialAllowed] =
+      await Promise.all([
+        getProviderStatusSnapshot({store, adapters: DEFAULT_ADAPTERS, env}),
+        store.listFeatureRoutes(),
+        store.getCreditBalance(req.user!.id),
+        store.getSystemSetting('ai_enabled', true),
+        store.getSystemSetting('ai_emergency_shutdown', false),
+        store.getSystemSetting('ai_mode', 'multi_llm_free'),
+        store.getSystemSetting('ai_free_only', true),
+        store.getSystemSetting('ai_trial_allowed', true),
+      ]);
+
+    res.json({
+      aiEnabled: Boolean(aiEnabled) && !Boolean(emergencyShutdown),
+      emergencyShutdown: Boolean(emergencyShutdown),
+      aiMode,
+      aiFreeOnly: Boolean(aiFreeOnly),
+      trialAllowed: Boolean(trialAllowed),
+      creditBalance,
+      ageVerifiedForAi: req.user!.age_verified_for_ai === 1,
+      aiConsentGranted: req.user!.ai_consent_granted === 1,
+      featureRoutes,
+      providers: providers.map((p) => ({
+        id: p.id,
+        displayName: p.displayName,
+        isEnabled: p.isEnabled,
+        isConfigured: p.isConfigured,
+        effectiveStatus: p.effectiveStatus,
+        routingPriority: p.routingPriority,
+        privacyApprovedForPersonal: Boolean(
+          p.privacyPolicy?.isReviewedApproved &&
+            p.privacyPolicy.approvedClassifications.includes('personal_productivity')
+        ),
+      })),
+    });
+  });
+
+  app.post('/api/ai/privacy-consent', requireAuth, (req: AuthedRequest, res) => {
+    const schema = z.object({
+      aiConsentGranted: z.boolean().optional(),
+      ageVerifiedForAi: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+    const db = getDb();
+    const nextConsent =
+      parsed.data.aiConsentGranted !== undefined
+        ? parsed.data.aiConsentGranted
+          ? 1
+          : 0
+        : req.user!.ai_consent_granted;
+    const nextAge =
+      parsed.data.ageVerifiedForAi !== undefined
+        ? parsed.data.ageVerifiedForAi
+          ? 1
+          : 0
+        : req.user!.age_verified_for_ai;
+
+    db.prepare(
+      'UPDATE users SET ai_consent_granted = ?, age_verified_for_ai = ?, updated_at = ? WHERE id = ?'
+    ).run(nextConsent, nextAge, new Date().toISOString(), req.user!.id);
+
+    res.json({
+      ok: true,
+      aiConsentGranted: nextConsent === 1,
+      ageVerifiedForAi: nextAge === 1,
+    });
+  });
+
+  const aiOpEnum = z.enum([
+    'chat',
+    'task_breakdown',
+    'daily_schedule',
+    'idea_development',
+    'weekly_review',
+    'project_roadmap',
+    'research_assistance',
+    'business_analysis',
+    'goal_development',
+    'habit_recommendations',
+    'productivity_summary',
+  ]);
+
+  const aiPrivacyEnum = z.enum([
+    'generic_public',
+    'non_confidential',
+    'personal_productivity',
+    'confidential_business',
+    'private_academic',
+    'sensitive_personal',
+  ]);
 
   app.post(
     '/api/ai/generate',
     requireAuth,
     requireProductivityAccess,
-    rateLimit(20, 60_000),
+    rateLimit(25, 60_000),
     async (req: AuthedRequest, res) => {
       const schema = z.object({
-        operationType: z.enum([
-          'chat',
-          'task_breakdown',
-          'daily_schedule',
-          'idea_development',
-          'weekly_review',
-          'project_roadmap',
-          'research_assistance',
-          'business_analysis',
-        ]),
-        genericTopic: z.string().min(3).max(1200),
-        operationId: z.string().min(6).max(80),
+        operationType: aiOpEnum,
+        genericTopic: z.string().min(2).max(4000),
+        operationId: z.string().min(6).max(80).optional(),
+        messages: z
+          .array(
+            z.object({
+              role: z.enum(['user', 'assistant', 'system']),
+              content: z.string().min(1).max(4000),
+            })
+          )
+          .max(30)
+          .optional(),
+        conversationId: z.string().max(80).optional(),
+        privacyClassification: aiPrivacyEnum.optional(),
+        allowWorkspaceContext: z.boolean().optional(),
+        preferredProvider: z.enum(['groq', 'gemini', 'cloudflare', 'openrouter', 'local']).optional(),
+        maxOutputTokens: z.number().int().min(64).max(4096).optional(),
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
 
       try {
-        const result = await executeControlledGeminiOperation({
-          userId: req.user!.id,
+        const result = await executeMultiLlmOperation({
+          user: req.user!,
           ...parsed.data,
+          operationId: parsed.data.operationId || generateId('aiop'),
         });
         res.json(result);
       } catch (err) {
-        res.status(400).json({
+        const status =
+          err instanceof NormalizedAiError && err.category === 'rate_limit'
+            ? 429
+            : err instanceof NormalizedAiError && err.category === 'unconfigured'
+              ? 503
+              : 400;
+        res.status(status).json({
           error: 'AI_UNAVAILABLE',
           message: err instanceof Error ? err.message : 'Unable to process AI request.',
         });
       }
+    }
+  );
+
+  app.post(
+    '/api/ai/stream',
+    requireAuth,
+    requireProductivityAccess,
+    rateLimit(25, 60_000),
+    async (req: AuthedRequest, res) => {
+      const schema = z.object({
+        operationType: aiOpEnum.default('chat'),
+        genericTopic: z.string().min(1).max(4000),
+        operationId: z.string().min(6).max(80).optional(),
+        messages: z
+          .array(
+            z.object({
+              role: z.enum(['user', 'assistant', 'system']),
+              content: z.string().min(1).max(4000),
+            })
+          )
+          .max(30)
+          .optional(),
+        conversationId: z.string().max(80).optional(),
+        privacyClassification: aiPrivacyEnum.optional(),
+        allowWorkspaceContext: z.boolean().optional(),
+        preferredProvider: z.enum(['groq', 'gemini', 'cloudflare', 'openrouter', 'local']).optional(),
+        maxOutputTokens: z.number().int().min(64).max(4096).optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+
+      const controller = new AbortController();
+      req.on('close', () => controller.abort());
+
+      const store = createSqliteAiStore();
+      const env = buildNodeAiRuntimeEnv();
+      const isAdmin =
+        req.user!.role === 'super_admin' ||
+        req.user!.role === 'billing_admin' ||
+        req.user!.role === 'content_admin' ||
+        req.user!.role === 'support_admin';
+
+      const userCtx: AiUserContext = {
+        userId: req.user!.id,
+        subscriptionTier: req.entitlement?.planCode || 'trial',
+        ageVerifiedForAi: req.user!.age_verified_for_ai === 1,
+        aiConsentGranted: req.user!.ai_consent_granted === 1,
+        timezone: req.user!.timezone,
+      };
+
+      try {
+        for await (const event of streamAiGateway(
+          {store, env},
+          {
+            user: userCtx,
+            isAdmin,
+            request: {
+              ...parsed.data,
+              operationId: parsed.data.operationId || generateId('aistr'),
+            },
+            signal: controller.signal,
+          }
+        )) {
+          if (controller.signal.aborted) break;
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          res.write(
+            `data: ${JSON.stringify({
+              type: 'error',
+              code: 'stream_failed',
+              message: err instanceof Error ? err.message : 'Streaming failed.',
+              restartable: true,
+              refunded: true,
+            })}\n\n`
+          );
+        }
+      } finally {
+        res.end();
+      }
+    }
+  );
+
+  // ---------- AI CONVERSATIONS ----------
+  app.get('/api/ai/conversations', requireAuth, requireProductivityAccess, async (req: AuthedRequest, res) => {
+    const store = createSqliteAiStore();
+    const conversations = await store.listConversations(req.user!.id);
+    res.json({conversations});
+  });
+
+  app.post('/api/ai/conversations', requireAuth, requireProductivityAccess, async (req: AuthedRequest, res) => {
+    const schema = z.object({
+      title: z.string().min(1).max(120).default('New AI Session'),
+      operationType: aiOpEnum.default('chat'),
+      allowWorkspaceContext: z.boolean().default(false),
+    });
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+    const store = createSqliteAiStore();
+    const conversation = await store.createConversation({
+      id: generateId('aiconv'),
+      userId: req.user!.id,
+      title: parsed.data.title.trim(),
+      operationType: parsed.data.operationType as AiOperationType,
+      allowWorkspaceContext: parsed.data.allowWorkspaceContext,
+    });
+    res.status(201).json({conversation});
+  });
+
+  app.patch('/api/ai/conversations/:id', requireAuth, requireProductivityAccess, async (req: AuthedRequest, res) => {
+    const schema = z.object({
+      title: z.string().min(1).max(120).optional(),
+      allowWorkspaceContext: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({error: 'INVALID_INPUT'});
+    const store = createSqliteAiStore();
+    await store.updateConversation(req.user!.id, req.params.id, {
+      title: parsed.data.title?.trim(),
+      allowWorkspaceContext: parsed.data.allowWorkspaceContext,
+    });
+    res.json({ok: true});
+  });
+
+  app.delete('/api/ai/conversations/:id', requireAuth, requireProductivityAccess, async (req: AuthedRequest, res) => {
+    const store = createSqliteAiStore();
+    await store.deleteConversation(req.user!.id, req.params.id);
+    res.json({ok: true});
+  });
+
+  app.get(
+    '/api/ai/conversations/:id/messages',
+    requireAuth,
+    requireProductivityAccess,
+    async (req: AuthedRequest, res) => {
+      const store = createSqliteAiStore();
+      const conv = await store.getConversation(req.user!.id, req.params.id);
+      if (!conv) return res.status(404).json({error: 'NOT_FOUND'});
+      const messages = await store.listConversationMessages(req.user!.id, conv.id);
+      res.json({conversation: conv, messages});
     }
   );
 
