@@ -2,6 +2,7 @@ import {generateId} from '../security.ts';
 import {resetCircuitBreaker} from './circuit-breaker.ts';
 import {DEFAULT_ADAPTERS} from './gateway.ts';
 import {fetchAccessibleGroqModels} from './providers/groq.ts';
+import {fetchAccessibleOpenRouterFreeModels} from './providers/openrouter.ts';
 import type {
   AiModelConfig,
   AiProviderId,
@@ -18,6 +19,7 @@ export interface ProviderHealthCheckResult {
   testedModelId?: string;
   disabledInaccessibleModels?: string[];
   discoveredGroqModels?: string[];
+  discoveredModels?: string[];
 }
 
 export async function runProviderHealthCheckWithSelfHeal(params: {
@@ -31,7 +33,7 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
   );
   const enabledModels = models.filter((m) => m.isEnabled);
   const candidateModels = enabledModels.length > 0 ? enabledModels : models;
-  if (candidateModels.length === 0) {
+  if (candidateModels.length === 0 && providerId !== 'groq' && providerId !== 'openrouter') {
     return {
       ok: false,
       latencyMs: 0,
@@ -57,9 +59,11 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
       workingModel = model;
       break;
     }
-    if (res.category === 'unsupported_capability' && model.isEnabled) {
-      await store.updateModel(model.id, {isEnabled: false});
-      disabledInaccessibleModels.push(model.modelId);
+    if (res.category === 'unsupported_capability') {
+      if (model.isEnabled) {
+        await store.updateModel(model.id, {isEnabled: false});
+        disabledInaccessibleModels.push(model.modelId);
+      }
       continue;
     }
     if (res.category === 'unconfigured' || res.category === 'auth_failure') {
@@ -67,27 +71,34 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
     }
   }
 
-  // If Groq failed across all registered models due to project model allowlist (404 model_not_found),
-  // query Groq's /openai/v1/models endpoint to discover permitted models and register/test one.
-  let discoveredGroqModels: string[] | undefined;
+  // If Groq or OpenRouter failed across all registered models due to model allowlist/slug rotation (404),
+  // query the provider's /models endpoint to discover active free models and register/test one.
+  let discoveredModels: string[] | undefined;
   if (
     !workingModel &&
-    providerId === 'groq' &&
-    lastResult?.category === 'unsupported_capability'
+    (providerId === 'groq' || providerId === 'openrouter') &&
+    (lastResult?.category === 'unsupported_capability' || candidateModels.length === 0) &&
+    adapter.isConfigured(env)
   ) {
-    const accessible = await fetchAccessibleGroqModels(env);
-    discoveredGroqModels = accessible;
+    const accessible =
+      providerId === 'groq'
+        ? await fetchAccessibleGroqModels(env)
+        : await fetchAccessibleOpenRouterFreeModels(env);
+    discoveredModels = accessible;
     const now = new Date().toISOString();
 
-    for (const modelId of accessible.slice(0, 3)) {
+    for (const [idx, modelId] of accessible.slice(0, 4).entries()) {
       const existing = models.find((m) => m.modelId === modelId);
       const targetModel: AiModelConfig = existing
-        ? {...existing, isEnabled: true}
+        ? {...existing, isEnabled: true, routingPriority: idx + 1, updatedAt: now}
         : {
             id: generateId('mdl'),
-            providerId: 'groq',
+            providerId,
             modelId,
-            displayName: `${modelId} (Groq Auto-Discovered)`,
+            displayName:
+              providerId === 'groq'
+                ? `${modelId} (Groq Auto-Discovered)`
+                : `${modelId} (OpenRouter Free Auto-Discovered)`,
             capabilities: ['chat', 'structured_output', 'streaming', 'planning', 'summarization'],
             contextWindow: 65536,
             maxInputTokens: 16384,
@@ -98,13 +109,21 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
             isCommercialUseAllowed: true,
             privacyTier: 'restricted',
             regionalAvailability: 'global',
-            rpmLimit: 30,
-            tpmLimit: 6000,
+            rpmLimit: providerId === 'groq' ? 30 : 20,
+            tpmLimit: providerId === 'groq' ? 6000 : 30000,
             estimatedInputCostPer1m: 0,
             estimatedOutputCostPer1m: 0,
             isEnabled: true,
-            routingPriority: 1,
-            featureTags: ['chat', 'task_breakdown', 'daily_schedule', 'idea_development', 'goal_development', 'habit_recommendations', 'productivity_summary'],
+            routingPriority: idx + 1,
+            featureTags: [
+              'chat',
+              'task_breakdown',
+              'daily_schedule',
+              'idea_development',
+              'goal_development',
+              'habit_recommendations',
+              'productivity_summary',
+            ],
             updatedAt: now,
           };
 
@@ -115,12 +134,14 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
         workingModel = targetModel;
         break;
       }
+      if (probe.category === 'unsupported_capability') {
+        await store.updateModel(targetModel.id, {isEnabled: false});
+      }
     }
   }
 
   const now = new Date().toISOString();
   if (workingModel && lastResult?.ok) {
-    // Repoint any feature routes referencing a disabled inaccessible model on this provider
     if (disabledInaccessibleModels.length > 0) {
       const routes = await store.listFeatureRoutes();
       for (const route of routes) {
@@ -149,7 +170,7 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
 
     const noteParts: string[] = [lastResult.message];
     if (disabledInaccessibleModels.length > 0) {
-      noteParts.push(`Disabled inaccessible model(s): ${disabledInaccessibleModels.join(', ')}.`);
+      noteParts.push(`Disabled unavailable model(s): ${disabledInaccessibleModels.join(', ')}.`);
     }
     return {
       ok: true,
@@ -157,14 +178,15 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
       message: noteParts.join(' '),
       testedModelId: workingModel.modelId,
       disabledInaccessibleModels,
-      discoveredGroqModels,
+      discoveredGroqModels: providerId === 'groq' ? discoveredModels : undefined,
+      discoveredModels,
     };
   }
 
   const finalCategory = lastResult?.category ?? 'server_error';
   let finalMsg = lastResult?.message || `Health check failed for ${providerId}.`;
-  if (discoveredGroqModels && discoveredGroqModels.length > 0) {
-    finalMsg = `${finalMsg} Permitted models on key: ${discoveredGroqModels.join(', ')}.`;
+  if (discoveredModels && discoveredModels.length > 0) {
+    finalMsg = `${finalMsg} Discovered candidate models: ${discoveredModels.slice(0, 6).join(', ')}.`;
   }
 
   await store.updateProvider(providerId, {
@@ -181,6 +203,7 @@ export async function runProviderHealthCheckWithSelfHeal(params: {
     category: finalCategory,
     message: finalMsg,
     disabledInaccessibleModels,
-    discoveredGroqModels,
+    discoveredGroqModels: providerId === 'groq' ? discoveredModels : undefined,
+    discoveredModels,
   };
 }

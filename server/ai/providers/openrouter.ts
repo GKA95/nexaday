@@ -15,12 +15,73 @@ import {
 } from './http-utils.ts';
 
 const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+const OPENROUTER_MODELS_ENDPOINT = 'https://openrouter.ai/api/v1/models';
 
 const APPROVED_FREE_MODEL_ALLOWLIST = new Set([
+  'google/gemma-4-31b-it:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'meta/muse-ember-1.1:free',
   'meta-llama/llama-3.3-70b-instruct:free',
   'google/gemma-3-27b-it:free',
   'mistralai/mistral-small-3.1-24b-instruct:free',
 ]);
+
+const PREFERRED_FREE_PREFIXES = [
+  'google/gemma',
+  'meta-llama/',
+  'meta/',
+  'nvidia/nemotron',
+  'mistralai/',
+  'qwen/',
+  'deepseek/',
+];
+
+export async function fetchAccessibleOpenRouterFreeModels(env: AiRuntimeEnv): Promise<string[]> {
+  const fetchFn = env.fetchImpl ?? fetch;
+  const {signal, cleanup} = createTimeoutSignal(7000);
+  try {
+    const headers: Record<string, string> = {};
+    if (env.openrouterApiKey && env.openrouterApiKey.trim().length > 8) {
+      headers.Authorization = `Bearer ${env.openrouterApiKey.trim()}`;
+    }
+    const res = await fetchFn(OPENROUTER_MODELS_ENDPOINT, {
+      method: 'GET',
+      headers,
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      data?: Array<{
+        id?: string;
+        pricing?: {prompt?: string | number; completion?: string | number};
+      }>;
+    };
+
+    const freeIds = (data.data ?? [])
+      .filter((m) => {
+        if (!m.id || !m.id.endsWith(':free') || m.id.startsWith('~')) return false;
+        const promptCost = String(m.pricing?.prompt ?? '');
+        const completionCost = String(m.pricing?.completion ?? '');
+        return promptCost === '0' && completionCost === '0';
+      })
+      .map((m) => m.id!);
+
+    return freeIds.sort((a, b) => {
+      const idxA = PREFERRED_FREE_PREFIXES.findIndex((p) => a.startsWith(p));
+      const idxB = PREFERRED_FREE_PREFIXES.findIndex((p) => b.startsWith(p));
+      const rankA = idxA === -1 ? 99 : idxA;
+      const rankB = idxB === -1 ? 99 : idxB;
+      if (rankA !== rankB) return rankA - rankB;
+      return a.localeCompare(b);
+    });
+  } catch {
+    return [];
+  } finally {
+    cleanup();
+  }
+}
 
 function assertSafeFreeOpenRouterModel(modelId: string, freeTierOnly: boolean) {
   if (modelId === 'openrouter/auto') {

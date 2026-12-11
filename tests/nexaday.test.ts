@@ -3136,5 +3136,100 @@ describe('Multi-LLM AI Gateway, Fallback, Privacy, Credits & Admin Control Cente
     const breakerAfter = await store.getCircuitBreaker('groq');
     expect(breakerAfter?.state).toBe('closed');
     expect(breakerAfter?.failureCount).toBe(0);
+
+    // OpenRouter self-heal: when existing :free slugs 404, discover live $0 :free model and activate
+    const orHealth = await runProviderHealthCheckWithSelfHeal({
+      providerId: 'openrouter',
+      store,
+      env: {
+        openrouterApiKey: 'sk-or-test-key-123',
+        fetchImpl: async (input, init) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url.endsWith('/models')) {
+            return new Response(
+              JSON.stringify({
+                data: [
+                  {id: 'openai/gpt-5-paid', pricing: {prompt: '0.00001', completion: '0.00003'}},
+                  {id: 'nvidia/nemotron-3-ultra-550b-a55b:free', pricing: {prompt: '0', completion: '0'}},
+                ],
+              }),
+              {status: 200, headers: {'Content-Type': 'application/json'}}
+            );
+          }
+          const parsed = JSON.parse(String(init?.body || '{}')) as {model?: string};
+          if (parsed.model === 'nvidia/nemotron-3-ultra-550b-a55b:free') {
+            return new Response(
+              JSON.stringify({choices: [{message: {content: 'OK'}}]}),
+              {status: 200, headers: {'Content-Type': 'application/json'}}
+            );
+          }
+          return new Response(
+            JSON.stringify({error: {message: 'This model is unavailable for free.', code: 404}}),
+            {status: 404, headers: {'Content-Type': 'application/json'}}
+          );
+        },
+      },
+    });
+    expect(orHealth.ok).toBe(true);
+    expect(orHealth.testedModelId).toBe('nvidia/nemotron-3-ultra-550b-a55b:free');
+    expect(orHealth.discoveredModels).not.toContain('openai/gpt-5-paid');
+
+    // Cloudflare REST HTTP 401 code 10000 returns actionable auth_failure guidance
+    const cfHealth = await runProviderHealthCheckWithSelfHeal({
+      providerId: 'cloudflare',
+      store,
+      env: {
+        cloudflareAccountId: '0123456789abcdef0123456789abcdef',
+        cloudflareApiToken: 'bad_token_123456',
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              result: null,
+              success: false,
+              errors: [{code: 10000, message: 'Authentication error'}],
+            }),
+            {status: 401, headers: {'Content-Type': 'application/json'}}
+          ),
+      },
+    });
+    expect(cfHealth.ok).toBe(false);
+    expect(cfHealth.category).toBe('auth_failure');
+    expect(cfHealth.message).toContain('Workers AI');
+
+    // Active user token with 0 accessible accounts produces exact permission/account-scope guidance
+    const cfZeroAcctHealth = await runProviderHealthCheckWithSelfHeal({
+      providerId: 'cloudflare',
+      store,
+      env: {
+        cloudflareAccountId: '0123456789abcdef0123456789abcdef',
+        cloudflareApiToken: 'cfut_mock_active_token_without_accounts',
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.endsWith('/user/tokens/verify')) {
+            return new Response(
+              JSON.stringify({success: true, result: {status: 'active'}}),
+              {status: 200, headers: {'Content-Type': 'application/json'}}
+            );
+          }
+          if (url.includes('/client/v4/accounts?per_page=')) {
+            return new Response(
+              JSON.stringify({success: true, result: []}),
+              {status: 200, headers: {'Content-Type': 'application/json'}}
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              result: null,
+              success: false,
+              errors: [{code: 10000, message: 'Authentication error'}],
+            }),
+            {status: 401, headers: {'Content-Type': 'application/json'}}
+          );
+        },
+      },
+    });
+    expect(cfZeroAcctHealth.ok).toBe(false);
+    expect(cfZeroAcctHealth.category).toBe('auth_failure');
+    expect(cfZeroAcctHealth.message).toContain('0 accessible accounts');
   });
 });

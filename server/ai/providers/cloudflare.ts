@@ -115,10 +115,22 @@ export const cloudflareAdapter: AiProviderAdapter = {
     }
 
     // Node/dev REST API fallback when CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN are provided
+    const accountId = env.cloudflareAccountId!.trim();
+    if (!/^[a-f0-9]{32}$/i.test(accountId)) {
+      throw new NormalizedAiError({
+        providerId: 'cloudflare',
+        category: 'auth_failure',
+        retryable: false,
+        statusCode: 400,
+        message:
+          'CLOUDFLARE_ACCOUNT_ID must be a 32-character hexadecimal Account ID (check if Account ID and API Token were swapped).',
+      });
+    }
+
     const fetchFn = env.fetchImpl ?? fetch;
     const {signal, cleanup} = createTimeoutSignal(params.timeoutMs, params.signal);
     try {
-      const endpoint = `https://api.cloudflare.com/client/v4/accounts/${env.cloudflareAccountId!.trim()}/ai/run/${params.model.modelId}`;
+      const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${params.model.modelId}`;
       const res = await fetchFn(endpoint, {
         method: 'POST',
         headers: {
@@ -131,6 +143,15 @@ export const cloudflareAdapter: AiProviderAdapter = {
 
       if (!res.ok) {
         const body = await res.text();
+        if (res.status === 401 || res.status === 403 || body.includes('"code":10000')) {
+          throw new NormalizedAiError({
+            providerId: 'cloudflare',
+            category: 'auth_failure',
+            retryable: false,
+            statusCode: res.status,
+            message: `Cloudflare REST HTTP ${res.status} (Authentication error): Verify CLOUDFLARE_ACCOUNT_ID matches your account and CLOUDFLARE_API_TOKEN has "Account -> Workers AI -> Read" permission (on Cloudflare Workers prod, native [ai] binding needs no token).`,
+          });
+        }
         throw normalizeHttpFailure({
           providerId: 'cloudflare',
           status: res.status,
@@ -212,6 +233,85 @@ export const cloudflareAdapter: AiProviderAdapter = {
       };
     } catch (err) {
       const norm = normalizeThrownError('cloudflare', err);
+      if (
+        norm.category === 'auth_failure' &&
+        !(env.cloudflareAiBinding && typeof env.cloudflareAiBinding.run === 'function') &&
+        env.cloudflareApiToken &&
+        env.cloudflareAccountId
+      ) {
+        try {
+          const token = env.cloudflareApiToken.trim();
+          const accountId = env.cloudflareAccountId.trim();
+          const fetchFn = env.fetchImpl ?? fetch;
+          const headers = {Authorization: `Bearer ${token}`};
+          const verifyUrl = token.startsWith('cfat_')
+            ? `https://api.cloudflare.com/client/v4/accounts/${accountId}/tokens/verify`
+            : 'https://api.cloudflare.com/client/v4/user/tokens/verify';
+          const verifyRes = await fetchFn(verifyUrl, {
+            headers,
+          });
+          const verifyJson = (await verifyRes.json().catch(() => ({}))) as {
+            success?: boolean;
+            result?: {status?: string};
+          };
+          if (!verifyRes.ok || !verifyJson.success || verifyJson.result?.status !== 'active') {
+            return {
+              ok: false,
+              latencyMs: Date.now() - start,
+              category: 'auth_failure',
+              message: `Cloudflare REST HTTP ${norm.statusCode ?? 401} (Authentication error): API token failed ${token.startsWith('cfat_') ? 'account' : 'user'} token verification (revoked, expired, or invalid for Workers AI).`,
+            };
+          }
+
+          if (token.startsWith('cfat_')) {
+            return {
+              ok: false,
+              latencyMs: Date.now() - start,
+              category: 'auth_failure',
+              message:
+                'Cloudflare Account API token is active, but lacks "Workers AI -> Read" permission or does not match CLOUDFLARE_ACCOUNT_ID.',
+            };
+          }
+
+          const acctsRes = await fetchFn('https://api.cloudflare.com/client/v4/accounts?per_page=10', {
+            headers,
+          });
+          const acctsJson = (await acctsRes.json().catch(() => ({}))) as {
+            success?: boolean;
+            result?: Array<{id?: string}>;
+          };
+          const accts = Array.isArray(acctsJson.result) ? acctsJson.result : [];
+          const configuredAcct = env.cloudflareAccountId.trim().toLowerCase();
+
+          if (acctsRes.ok && accts.length === 0) {
+            return {
+              ok: false,
+              latencyMs: Date.now() - start,
+              category: 'auth_failure',
+              message:
+                'Cloudflare API token is active, but has 0 accessible accounts: grant "Account -> Workers AI -> Read" (and select your Account under Account Resources) on this token.',
+            };
+          }
+          if (accts.length > 0 && !accts.some((a) => (a.id ?? '').toLowerCase() === configuredAcct)) {
+            return {
+              ok: false,
+              latencyMs: Date.now() - start,
+              category: 'auth_failure',
+              message:
+                'Cloudflare API token is active, but CLOUDFLARE_ACCOUNT_ID does not match any account authorized for this token (Workers AI requires matching Account ID).',
+            };
+          }
+          return {
+            ok: false,
+            latencyMs: Date.now() - start,
+            category: 'auth_failure',
+            message:
+              'Cloudflare API token is active and matches CLOUDFLARE_ACCOUNT_ID, but lacks "Account -> Workers AI -> Read" permission.',
+          };
+        } catch {
+          // Fall through to default normalized auth_failure message
+        }
+      }
       return {
         ok: false,
         latencyMs: Date.now() - start,
